@@ -1,180 +1,177 @@
 <div align="center">
 
 # 🎙️ ThoughtDrop 💎
-### *Zero-Friction AI Voice Note Taker for Android*
-**Built with Native Jetpack Compose, Living Optical Glass UI & Gemini Multi-Modal Intelligence**
+### *Continuous Voice & Text AI Intelligence — Android App & Web Studio*
+**Built with Native Jetpack Compose, Modern Web Studio, Living Optical Glass UI & Multi-Modal AI**
 
 <p align="center">
+  <a href="https://thoughtdrop.pages.dev"><img src="https://img.shields.io/badge/Live%20Web%20Studio-thoughtdrop.pages.dev-FF3366.svg?style=for-the-badge&logo=cloudflarepages&logoColor=white" alt="Live Web Studio" /></a>
+  <a href="https://github.com/MManjul/ThoughtDrop/releases"><img src="https://img.shields.io/badge/Download%20APK-v1.0.0%20Release-10B981.svg?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" /></a>
+  <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6+-F7DF1E.svg?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript" /></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4.svg?style=for-the-badge&logo=android&logoColor=white" alt="Jetpack Compose" /></a>
+  <a href="https://firebase.google.com"><img src="https://img.shields.io/badge/Firebase-Firestore%20Sync-FFCA28.svg?style=for-the-badge&logo=firebase&logoColor=black" alt="Firebase" /></a>
   <a href="https://ai.google.dev/"><img src="https://img.shields.io/badge/Google%20Gemini-Multi--Modal%20AI-F59E0B.svg?style=for-the-badge&logo=google&logoColor=white" alt="Google Gemini" /></a>
-  <a href="https://developer.android.com/training/data-storage/room"><img src="https://img.shields.io/badge/Room%20DB-v5%20SQLite-10B981.svg?style=for-the-badge&logo=sqlite&logoColor=white" alt="Room DB" /></a>
+  <a href="https://groq.com/"><img src="https://img.shields.io/badge/Groq-LPU%20Failover-F05A28.svg?style=for-the-badge&logoColor=white" alt="Groq" /></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge" alt="License" /></a>
 </p>
 
 <p align="center">
   <b>Never lose a spontaneous thought again.</b><br>
-  Capture voice ideas, meeting audio, and whiteboard photos in 1-tap — automatically synthesized into structured, actionable notes using on-device Room storage and Gemini AI.
+  Capture voice ideas on your phone or rough notes on your desktop — automatically synthesized into structured, actionable intelligence with real-time two-way cloud sync and executive PDF exports.
 </p>
 
 ---
 
 </div>
 
-## 💡 The Philosophy: The Tragedy of Lost Thoughts
+## 💡 The Philosophy: Zero Cognitive Friction
 
-> *"Have you ever had a breakthrough idea hit you out of nowhere — while walking, in the middle of a commute, right before sleep, or in the shower — only to reach for your phone, fumble to unlock it, search for an app, and realize... **it's gone**?*  
+> *"Have you ever had a breakthrough idea hit you out of nowhere — while walking, commuting, right before sleep, or in the middle of a meeting — only to fumble for an app, stare at a blinking cursor, and realize... **it's gone**?*  
 >  
-> *The thought had evaporated. You remember how excited you felt, but the exact spark is lost forever.*  
+> *Human working memory holds a fleeting spark for only 10 to 15 seconds. Traditional note tools force you through friction: unlock $\rightarrow$ search app $\rightarrow$ create file $\rightarrow$ categorize $\rightarrow$ type.*  
 >  
-> *That frustration is the sole reason ThoughtDrop was built."*
+> *ThoughtDrop was built to destroy that friction entirely."*
 
-### The Friction Trap
-Human working memory holds a fleeting spark for only **about 10 to 15 seconds** before everyday distractions erase it. Yet standard note-taking apps force you through an obstacle course:
-1. Stop what you are doing $\rightarrow$ 2. Unlock phone $\rightarrow$ 3. Hunt for your notes app $\rightarrow$ 4. Tap `+` $\rightarrow$ 5. Stare at a blinking cursor and try to type on glass.
+**ThoughtDrop** treats speech and stream-of-consciousness capture as the highest-bandwidth interface between human mind and computer:
+* **Instant Android Capture**: Tap the Quick Settings Tile from your notification shade or the Home Screen widget to speak immediately.
+* **ThoughtDrop Web Studio ([thoughtdrop.pages.dev](https://thoughtdrop.pages.dev))**: A desktop glass optical studio for drafting, keyboard shortcuts (`Ctrl+Enter`), and executive reviews.
+* **Instant Two-Way Cloud Sync**: Thoughts captured on your phone appear in sub-seconds on your computer screen, and vice versa.
+* **AI Synthesis**: Whether voice or messy raw notes, Gemini and Groq distill titles, executive summaries, bullet points, tags, and actionable checkable tasks.
+* **100% BYOK & Private**: No centralized server reads your notes. Connect your own Google Gemini and Groq API keys with automatic failover rotation.
 
-By step 3, cognitive load has already hijacked your train of thought. Traditional note tools are built for **deliberate desk writing**, not for the sudden, messy reality of human inspiration.
+---
 
-### The Solution: Zero Cognitive Friction
-**ThoughtDrop** treats speech as the highest-bandwidth interface between human consciousness and memory. You don't type, you don't file folders, and you don't categorize. You just speak the raw thought into existence the moment it strikes:
-* **Notification Shade Quick Tile**: Pull down from anywhere (even from your lock screen) and tap **"Quick Idea"** to speak immediately.
-* **1-Tap Home Screen Widget**: An ambient live widget on your phone screen ready before your thought fades.
-* **Floating Studio Dock**: In-app 46dp camera lens circle, 62dp radiant amber hero mic orb, and 46dp gallery upload circle.
-* **AI Does the Heavy Lifting**: Speak for 10 seconds or 3 minutes in rambling, unstructured thoughts. Gemini listens directly to the raw audio, synthesizes the core takeaway, tags it, and generates your action items — so you never lose a spark again.
+## 🌐 The Two Platforms
+
+```
+┌──────────────────────────────────────────────┐       ┌──────────────────────────────────────────────┐
+│           📱 NATIVE ANDROID APP              │       │          💻 THOUGHTDROP WEB STUDIO           │
+│                                              │       │          (thoughtdrop.pages.dev)             │
+│ • Pure Jetpack Compose & Material 3          │       │ • Vanilla Modern ES6+ JavaScript & CSS3      │
+│ • 3D Woven Particle Mesh Orb (Pure Canvas)   │       │ • Living Optical Glass & Crimson Neon HUD    │
+│ • Direct AAC Voice Streaming to Gemini       │ ◄───► │ • Instant Markdown Parsing & Syntax Preview  │
+│ • Multi-Photo Non-Destructive OCR            │       │ • Executive PDF Memo Export (jsPDF)          │
+│ • Offline-First Room SQLite Database         │       │ • Offline-First IndexedDB Local Caching      │
+│ • Android Quick Settings Tile & Widget       │       │ • Desktop Keyboard Shortcuts (Ctrl+Enter)    │
+└──────────────────────┬───────────────────────┘       └──────────────────────┬───────────────────────┘
+                       │                                                      │
+                       └───────────────────► ☁️ ◄──────────────────────────────┘
+                                    FIREBASE FIRESTORE
+                             • Real-time Snapshot Listeners
+                             • Two-way Note Sync & Tombstone Deletion
+                             • Google Identity Authentication
+```
 
 ---
 
 ## ✨ Key Features & Innovations
 
-### 1. 🌌 Living Optical Glass UI & 3D Particle Mesh Orb
-A bespoke design system crafted in 100% pure Jetpack Compose without heavyweight 3D web engines:
-* **3D Woven Particle Mesh Orb (`GlowingEmberOrb.kt`)**:
-  * 960 undulating particle points organized in 24 latitude rings $\times$ 40 longitude harmonic sample points.
-  * Two-pass depth projection with an inner obsidian spherical core shadow, creating authentic 3D volume and occlusion.
-  * Top-right specular highlight brilliance with warm champagne-gold (`#FEF3C7`) and crystal-white (`#FFFDF5`) light halos.
-  * Silk-smooth organic breathing and wave undulation (1.10 rad/s sweet spot).
-* **Translucent Frosted Acrylic Surfaces**:
-  * Specular top-lit refractive rims using custom gradient brushes (`GlassBorderBrush`) starting at 80% white opacity.
-  * Translucent emerald acrylic gradients (`0x381E5437` $\rightarrow$ `0x1F0B1C13`).
-  * **Ambient Optical Caustics**: Background canvas radiating dynamic emerald and sunset amber caustics that breathe through the glass cards.
+### 1. 🔄 Real-Time Two-Way Cloud Synchronization
+* **Instant Multi-Device Continuity**: Start a thought on Android during your commute; continue refining or reading it on your desktop Web Studio.
+* **Bi-Directional Tombstones**: Deleting a note on either device instantly reconciles and purges it across both web and phone without "zombie note" sync conflicts.
+* **Secure Google Authentication**: Seamless device pairing with zero passwords to remember.
 
-### 2. ⚡ Multi-Modal Voice & Vision Intelligence (Gemini 4 Hydrogen / Gemini 2.5)
-* **Direct Audio Ingestion**: High-fidelity AAC/M4A voice audio is streamed directly to Gemini without relying on slow intermediate speech-to-text engines.
-* **Multi-Photo Non-Destructive OCR**: Attach whiteboard sketches, paper invoices, architecture diagrams, or handwritten notes. Gemini synthesizes audio + visual context simultaneously.
-* **Automatic Intelligent Structuring**:
-  * 🏷️ **Contextual Category Capsules**: `#ARCHITECTURE`, `#STRATEGY`, `#DEV`, `#PRODUCT`, `#PERSONAL`.
-  * 📌 **Punchy Title & Two-Line Executive Summary**: Distills rambling voice memos into crisp key takeaways.
-  * ✅ **Checklist Action Items**: Automatically detects tasks and creates checkable to-do items.
-  * 📜 **Full Verbatim Transcript**: Preserves complete historical context.
+### 2. 🌌 Living Optical Glass UI Design System
+* **Android (Jetpack Compose)**:
+  * **3D Particle Mesh Orb (`GlowingEmberOrb.kt`)**: 960 undulating particle points across 24 latitude rings $\times$ 40 longitude harmonic sample points rendered in pure Compose Canvas.
+  * **Translucent Acrylic**: Specular refractive rims, ambient optical caustics, and emerald-to-amber breathing gradients.
+* **Web Studio (HTML5 / Modern CSS)**:
+  * Frosted glass panels with `backdrop-filter: blur(16px)`, HUD Crimson accents (`#ff3366`), responsive card grids, and interactive audio waveform bars.
 
-### 3. 🔒 100% Private, Local-First & BYOK (Bring Your Own Key)
-* **On-Device SQLite Storage**: All transcripts, summaries, checklist items, and audio files reside strictly on your device inside a local **Room SQLite Database (v5 schema)**.
-* **No Developer Tracking**: Zero third-party telemetry, analytics, or centralized backend servers.
-* **Publish-Safe BYOK**: Enter your own free Google AI Studio key directly in the app. Keys are stored securely in Android's private app storage with multi-key pool rotation and automated quota failover.
+### 3. ⚡ Multi-Model AI Routing & Smart Failover
+* **Google Gemini 2.5 / 4 Hydrogen**: Flagship sub-second multi-modal intelligence for audio ingestion, image OCR, and structured synthesis.
+* **Groq Cloud Llama 3.3 70B Versatile Failover**: Automatic fallback inference when Gemini rate limits or quotas are reached.
+* **Multi-Key Quota Rotation**: Store multiple API keys in your personal key pool; ThoughtDrop automatically rotates keys to avoid disruptions.
+
+### 4. 📄 Executive PDF Memo Generator
+* Generate branded, publication-ready PDF memos directly from both the Android App and Web Studio.
+* Styled with executive typography, metadata chips, status tags, structured action checklists, and full transcripts.
+
+### 5. 🔒 100% Private, Local-First & BYOK
+* **Zero Telemetry**: No third-party trackers, no ads, no centralized proprietary database parsing your private notes.
+* **Bring Your Own Key**: Provide your free API keys directly in Settings.
 
 ---
 
-## 🏛️ System Architecture
+## 🛠️ Languages & Tech Stack
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│                        THOUGHTDROP ANDROID APP                         │
-├───────────────────────────────┬────────────────────────────────────────┤
-│         CAPTURE TRIGGERS      │            CORE ENGINE                 │
-│  • Quick Settings Tile        │  • VoiceRecorder (AAC / 16kHz Mono)    │
-│  • Home Screen AppWidget      │  • ImageUtils (Matrix Sub-sampling)    │
-│  • In-App Floating Studio Dock│  • AudioPlayer (Waveform Equalizer)    │
-└──────────────┬────────────────┴──────────────────┬─────────────────────┘
-               │                                   │
-               ▼                                   ▼
-┌───────────────────────────────┐ ┌──────────────────────────────────────┐
-│     AI SYNTHESIS PIPELINE     │ │        LOCAL DATA LAYER              │
-│  • GeminiAudioClient          │ │  • Room SQLite Database (v5)         │
-│  • GroqApiClient (Fallback)   │ │  • NoteEntity & NoteDao              │
-│  • Multi-Key Quota Rotator    │ │  • SettingsRepository (Encrypted)    │
-└──────────────┬────────────────┘ └────────────────┬─────────────────────┘
-               │                                   │
-               └─────────────────┬─────────────────┘
-                                 ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                      REACTIVE JETPACK COMPOSE UI                       │
-│  • HomeScreen (Living Optical Caustics & Category Pills)               │
-│  • GlowingEmberOrb (Pure Canvas 3D Particle Mesh Engine)               │
-│  • NoteCard (Living Glass Surface & Interactive Audio Waveform Strip)  │
-│  • RecordBottomSheet & ModernGlassCheckbox                             │
-└────────────────────────────────────────────────────────────────────────┘
-```
+| Layer | Technologies & Frameworks |
+| :--- | :--- |
+| **Android Application** | **Kotlin 2.0**, **Jetpack Compose**, **Material 3**, AndroidX Lifecycle & ViewModel, Kotlin Coroutines & `StateFlow` |
+| **Android Persistence** | **AndroidX Room** (SQLite v5 schema) with TypeConverters |
+| **Android Audio & Media** | `MediaRecorder` (AAC/M4A 16kHz mono), `MediaPlayer`, Compose Canvas equalizers |
+| **Web Studio Frontend** | **JavaScript (ES6+ Modules)**, **HTML5**, **CSS3 (Custom Properties & Glassmorphism)** |
+| **Web Persistence & Tools** | **IndexedDB** local store, **jsPDF** (client-side PDF generation), **DOMPurify** |
+| **Cloud & Sync** | **Firebase Firestore** (Realtime Snapshots), **Firebase Auth** (Google Identity) |
+| **Hosting & CI/CD** | **Cloudflare Pages** (Global Edge CDN), **GitHub Actions** (Automated release builds) |
+| **AI Inference APIs** | **Google Gemini Multi-Modal API**, **Groq Cloud API** |
 
 ---
 
 ## 📱 User Interface Tour
 
-| Component | Description |
-| :--- | :--- |
-| **Hero Card with 3D Orb** | Houses the live **3D Woven Particle Mesh Orb** alongside the `✦ Tap Orb To Speak` instant-action button. |
-| **Living Optical Glass NoteCard** | Frosted acrylic container with top-lit specular rim borders, dynamic `#CATEGORY` pills, pink `★ PINNED` badges, and audio scrub bars. |
-| **Interactive Audio Strip** | Embedded waveform visualizer with amber circular play/pause button and monospace duration counter. |
-| **Photo Attachment Row** | Compact `[🖼 filename OCR]` capsules supporting full-screen pinch-to-zoom image inspection. |
-| **Floating Studio Dock** | Suspended frosted glass capsule with 46dp Camera lens circle, 62dp center radiant amber record orb, and 46dp gallery circle. |
-
----
-
-## 🛠️ Tech Stack & Libraries
-
-* **Language**: [Kotlin 2.0.0](https://kotlinlang.org/)
-* **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) & [Material 3](https://m3.material.io/)
-* **Reactive Architecture**: MVVM with Kotlin `Coroutines` & `StateFlow`
-* **Local Persistence**: [AndroidX Room](https://developer.android.com/training/data-storage/room) v2.6.1 (SQLite)
-* **Network & Serialization**: [OkHttp3](https://square.github.io/okhttp/) & [Google Gson](https://github.com/google/gson)
-* **Media Processing**: Android `MediaRecorder`, `MediaPlayer`, and custom `Canvas` equalizers
-* **Build System**: Gradle 8.4+ with Kotlin DSL (`build.gradle.kts`)
+| Component | Android App | Web Studio |
+| :--- | :--- | :--- |
+| **Quick Capture** | 1-tap 3D Orb, Quick Tile, Home Widget | Large Quick Capture Glass Card (`Ctrl+Enter`) |
+| **Note Cards** | Living Glass Cards with specular borders | Neon-bordered glass grid with action toolbars |
+| **Audio Inspection** | In-card interactive scrubber waveform | Audio player with duration tracking |
+| **Checklist Tasks** | Checkable interactive task checkboxes | Strike-through interactive todo items |
+| **PDF Export** | In-app Android PDF document canvas | Direct browser-generated PDF download |
+| **Settings** | Native Compose multi-key BYOK modal | Optical dialog with key testing & engine routing |
 
 ---
 
 ## 🚀 Getting Started
 
-### Prerequisites
-* **Android Studio**: Ladybug (2024.2+) or newer
-* **JDK**: Version 17 or higher
-* **Android Device / Emulator**: Running Android 8.0+ (API Level 26+)
-* **Gemini API Key**: Free tier key from [Google AI Studio](https://aistudio.google.com/apikey)
+### Option A: Install Android APK (Recommended)
+1. Download the latest **`ThoughtDrop-v1.0.0.apk`** from [GitHub Releases](https://github.com/MManjul/ThoughtDrop/releases).
+2. Open and install it on your Android phone (Android 8.0+ / API Level 26+).
+3. Open **Settings (⚙️)** and enter your free [Google Gemini API Key](https://aistudio.google.com/apikey).
 
-### Build & Run from Source
+### Option B: Use the Web Studio
+1. Visit **[thoughtdrop.pages.dev](https://thoughtdrop.pages.dev)** in any modern desktop or mobile browser.
+2. Sign in with Google to enable real-time sync with your Android device.
+3. Open **Settings** and add your Gemini or Groq API keys.
 
+---
+
+### Option C: Build from Source
+
+#### 1. Android App
 ```powershell
-# 1. Clone the repository
+# Clone the repository
 git clone https://github.com/MManjul/ThoughtDrop.git
 cd ThoughtDrop
 
-# 2. Build the Debug APK
-.\gradlew.bat assembleDebug
+# Build Debug APK
+.\gradlew assembleDebug
 
-# 3. Install directly to a connected Android phone via ADB
+# Install directly to phone via ADB
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
-# 4. Launch ThoughtDrop on device
-adb shell am start -n com.thoughtdrop.app/.MainActivity
+#### 2. Web Studio Local Dev
+```powershell
+# ThoughtDrop Web Studio is pure static ES Modules — no heavy build tools required!
+cd web
+
+# Run with any local HTTP server, e.g. python:
+python -m http.server 8000
+# Open http://localhost:8000
 ```
 
 ---
 
-## 🔑 Configuration (BYOK)
+## 🔑 Multi-Model Configuration (BYOK)
 
-1. Launch **ThoughtDrop** on your Android device.
-2. Tap the **M Avatar / Settings (⚙️)** in the top-right brand header.
-3. Paste your Gemini API key (from [aistudio.google.com](https://aistudio.google.com/apikey)).
-4. *(Optional)* Add secondary Gemini or Groq fallback keys for multi-key automatic quota rotation.
-
----
-
-## 🤝 Contributing
-
-Contributions, feature suggestions, and bug reports are welcome!
-1. Fork the Project
-2. Create your Feature Branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your Changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the Branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
+1. Open **Settings (⚙️)** on either Android or Web.
+2. **Gemini Key Pool**: Add one or more keys from [Google AI Studio](https://aistudio.google.com/apikey).
+3. **Groq Key Pool**: *(Optional)* Add a key from [Groq Console](https://console.groq.com/keys) for instant zero-latency failover.
+4. **Choose AI Routing**:
+   * **Smart Auto-Failover (Recommended)**: Primary Gemini Hydrogen with instant Groq Llama 3.3 failover.
+   * **Google Gemini Native Only**: Direct multi-modal synthesis.
+   * **Groq Cloud Only**: Sub-second text reasoning on Groq LPUs.
 
 ---
 
@@ -183,5 +180,5 @@ Contributions, feature suggestions, and bug reports are welcome!
 Distributed under the **MIT License**. See `LICENSE` for more information.
 
 <div align="center">
-  <sub>Crafted with passion for high-performance Android UI & AI. Star ⭐ the repository if you find it helpful!</sub>
+  <sub>Crafted with passion for high-performance UI & AI continuity by Mayank Manjul. Star ⭐ the repository if you find it helpful!</sub>
 </div>
