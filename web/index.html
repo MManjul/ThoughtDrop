@@ -51,9 +51,12 @@
 
     <!-- Quick Capture Card -->
     <section class="capture-card">
-      <div class="capture-title">
+      <div class="capture-title" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
         <h2><span class="sparkle">✦</span> Quick Capture &amp; AI Refinement</h2>
-        <span style="font-size: 11.5px; color: var(--text-muted);">Type rough thoughts, notes, or brain dumps</span>
+        <div id="capture-sync-badge" style="display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 4px 10px; border-radius: 20px; background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.3); color: #f59e0b; font-weight: 500;">
+          <span style="display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b;"></span>
+          <span id="capture-sync-text">Local Mode (Offline) — Sign in above to sync with phone</span>
+        </div>
       </div>
 
       <textarea 
@@ -178,10 +181,18 @@
           </div>
         </div>
 
+        <div style="margin-top: 14px; margin-bottom: 6px;">
+          <label for="detail-edit-title" style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">Note Title</label>
+          <input type="text" id="detail-edit-title" style="width: 100%; margin-top: 5px; padding: 10px 14px; font-size: 15px; font-weight: 700; color: #fff; background: rgba(0,0,0,0.35); border: 1px solid var(--border-glass); border-radius: 8px; box-sizing: border-box;" placeholder="Enter note title...">
+        </div>
+
+        <div style="margin-top: 10px; margin-bottom: 6px;">
+          <label for="detail-edit-textarea" style="font-size: 11.5px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;">Note Content / Transcript</label>
+        </div>
         <textarea 
           id="detail-edit-textarea" 
           class="capture-textarea" 
-          style="min-height: 220px; font-size: 14px; margin: 16px 0;"
+          style="min-height: 200px; font-size: 14px; margin: 4px 0 16px 0;"
           placeholder="Type or revise your note content..."
         ></textarea>
 

@@ -178,7 +178,7 @@ class FirebaseSyncManager private constructor() {
                                 )
                                 noteDao.insertNote(newNote)
                             } else {
-                                // Check if cloud is newer or updated
+                                // Check if cloud is newer or updated - include transcript and action items
                                 val updated = existingNote.copy(
                                     title = title,
                                     category = category,
@@ -186,6 +186,7 @@ class FirebaseSyncManager private constructor() {
                                     keyPointsJson = keyPointsJson,
                                     actionItemsJson = actionItemsJson,
                                     completedActionsJson = completedActionsJson,
+                                    transcript = transcript.ifBlank { existingNote.transcript },
                                     isPinned = isPinned
                                 )
                                 noteDao.updateNote(updated)
@@ -256,7 +257,7 @@ class FirebaseSyncManager private constructor() {
             }
         }
 
-        // 4. Initial reconciliation of local notes: purge deleted notes and push only unsynced active notes
+        // 4. Initial reconciliation of local notes: purge deleted notes and push ONLY notes missing from cloud
         scope.launch(Dispatchers.IO) {
             try {
                 val deletedDocs = try {
@@ -277,6 +278,13 @@ class FirebaseSyncManager private constructor() {
                     }
                 }
 
+                // Query existing cloud note IDs to avoid blindly overwriting newer edits made on the Web
+                val existingCloudDocIds = try {
+                    notesRef.get().await().documents.map { it.id }.toSet()
+                } catch (e: Exception) {
+                    emptySet()
+                }
+
                 val localNotes = noteDao.getAllNotesDirect()
                 for (localNote in localNotes) {
                     val tombstoneTime = deletedMap[localNote.id] ?: deletedCreatedMap[localNote.createdAt]
@@ -285,7 +293,12 @@ class FirebaseSyncManager private constructor() {
                         noteDao.deleteById(localNote.id)
                         continue
                     }
-                    pushNoteToCloudInternal(user.uid, localNote)
+                    // Only push local note if it does NOT already exist in cloud (prevents clobbering Web edits)
+                    val noteIdStr = localNote.id.toString()
+                    val altNoteIdStr = "note_${localNote.id}"
+                    if (!existingCloudDocIds.contains(noteIdStr) && !existingCloudDocIds.contains(altNoteIdStr)) {
+                        pushNoteToCloudInternal(user.uid, localNote)
+                    }
                 }
                 // Push local API keys, pools and models to cloud so web gets them
                 pushSettingsToCloudInternal(user.uid, settingsRepo)

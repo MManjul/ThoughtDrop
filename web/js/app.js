@@ -181,6 +181,8 @@ function updateAuthUI(user) {
   const modalLogoutBtn = document.getElementById('modal-logout-btn');
   const cloudStatusText = document.getElementById('settings-cloud-status-text');
   const cloudStatusDot = document.getElementById('cloud-status-dot');
+  const syncBadge = document.getElementById('capture-sync-badge');
+  const syncText = document.getElementById('capture-sync-text');
   if (!authPill) return;
 
   if (user && user.isCloud) {
@@ -193,6 +195,14 @@ function updateAuthUI(user) {
     if (modalLogoutBtn) modalLogoutBtn.style.display = 'inline-block';
     if (cloudStatusText) cloudStatusText.innerText = `Cloud Sync Connected (${user.email || user.displayName})`;
     if (cloudStatusDot) cloudStatusDot.style.background = '#10b981';
+
+    if (syncBadge && syncText) {
+      syncBadge.style.background = 'rgba(16, 185, 129, 0.12)';
+      syncBadge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+      syncBadge.style.color = '#10b981';
+      if (syncBadge.firstElementChild) syncBadge.firstElementChild.style.background = '#10b981';
+      syncText.innerHTML = `☁️ Cloud Synced with Android (${escapeHtml(user.email || user.displayName)})`;
+    }
   } else {
     authPill.innerHTML = `
       <span style="color: var(--accent-crimson); font-weight: 700;">✦ Sign in with Google</span>
@@ -201,6 +211,14 @@ function updateAuthUI(user) {
     if (modalLogoutBtn) modalLogoutBtn.style.display = 'none';
     if (cloudStatusText) cloudStatusText.innerText = 'Not Signed In (Click "Sign in with Google" to sync with phone)';
     if (cloudStatusDot) cloudStatusDot.style.background = '#f59e0b';
+
+    if (syncBadge && syncText) {
+      syncBadge.style.background = 'rgba(245, 158, 11, 0.12)';
+      syncBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
+      syncBadge.style.color = '#f59e0b';
+      if (syncBadge.firstElementChild) syncBadge.firstElementChild.style.background = '#f59e0b';
+      syncText.innerHTML = `Local Mode (Offline) — <span style="text-decoration: underline; cursor: pointer;" onclick="document.getElementById('auth-btn').click()">Sign in with Google</span> to sync live with phone`;
+    }
   }
 }
 
@@ -476,11 +494,15 @@ function switchDetailMode(mode) {
   if (mode === 'edit') {
     viewContainer.style.display = 'none';
     editContainer.style.display = 'block';
+    const titleInput = document.getElementById('detail-edit-title');
     const textarea = document.getElementById('detail-edit-textarea');
-    // Pre-fill with note content (transcript or summary)
-    if (textarea && currentEditingNote) {
-      textarea.value = currentEditingNote.transcript || currentEditingNote.summary || '';
-      textarea.focus();
+    // Pre-fill with note title and content
+    if (currentEditingNote) {
+      if (titleInput) titleInput.value = currentEditingNote.title || '';
+      if (textarea) {
+        textarea.value = currentEditingNote.transcript || currentEditingNote.summary || '';
+        textarea.focus();
+      }
     }
   } else {
     viewContainer.style.display = 'block';
@@ -531,6 +553,7 @@ window.toggleTaskCompletion = toggleTaskCompletion;
 async function handleRefineInModal() {
   if (!currentEditingNote) return;
 
+  const titleInput = document.getElementById('detail-edit-title');
   const textarea = document.getElementById('detail-edit-textarea');
   const text = textarea?.value.trim();
   if (!text) {
@@ -545,9 +568,11 @@ async function handleRefineInModal() {
 
   try {
     const refined = await refineTextWithAI(text, currentEditingNote.category || 'Idea');
+    const userSpecifiedTitle = titleInput?.value.trim();
     const updatedNote = {
       ...currentEditingNote,
       ...refined,
+      title: userSpecifiedTitle || refined.title || currentEditingNote.title,
       transcript: text,
       updatedAt: Date.now()
     };
@@ -570,12 +595,15 @@ async function handleRefineInModal() {
 async function handleSaveRawInModal() {
   if (!currentEditingNote) return;
 
+  const titleInput = document.getElementById('detail-edit-title');
   const textarea = document.getElementById('detail-edit-textarea');
   const text = textarea?.value.trim();
   if (!text) return;
 
+  const userSpecifiedTitle = titleInput?.value.trim();
   const updatedNote = {
     ...currentEditingNote,
+    title: userSpecifiedTitle || currentEditingNote.title || 'Untitled Thought',
     transcript: text,
     summary: text.slice(0, 200),
     updatedAt: Date.now()

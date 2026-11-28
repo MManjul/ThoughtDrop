@@ -10,10 +10,10 @@ import {
   doc, 
   setDoc, 
   deleteDoc, 
-  onSnapshot, 
-  query, 
-  orderBy 
+  getDocs,
+  onSnapshot
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { getCurrentUser } from './auth.js';
 
 const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyC5Iy3MvBYQyxLnOpnatl_tHFBntFYLFMs",
@@ -40,6 +40,8 @@ export async function initDb(user) {
     unsubscribeSettings = null;
   }
 
+  const activeUser = user || getCurrentUser();
+
   let fbConfigStr = localStorage.getItem('thoughtdrop_firebase_config');
   if (!fbConfigStr) {
     try {
@@ -57,38 +59,52 @@ export async function initDb(user) {
     fbConfigStr = JSON.stringify(DEFAULT_FIREBASE_CONFIG);
   }
 
-  if (fbConfigStr && user && user.isCloud) {
+  if (fbConfigStr && activeUser && activeUser.isCloud) {
     try {
       const config = JSON.parse(fbConfigStr);
       const app = getApps().length === 0 ? initializeApp(config) : getApps()[0];
       db = getFirestore(app);
 
-      // Reconcile and upload any local notes created before signing in
+      // Reconcile and upload any local notes created while offline, respecting deleted tombstones
       const localStr = localStorage.getItem('thoughtdrop_local_notes');
       if (localStr) {
         try {
           const localList = JSON.parse(localStr);
           if (Array.isArray(localList) && localList.length > 0) {
+            // Check deleted_notes collection to avoid re-uploading notes deleted on Android
+            const deletedSnap = await getDocs(collection(db, 'users', activeUser.uid, 'deleted_notes')).catch(() => null);
+            const deletedIds = new Set();
+            if (deletedSnap) {
+              deletedSnap.forEach(d => deletedIds.add(d.id));
+            }
+
             for (const localNote of localList) {
               if (localNote.id !== 'sample_note_1') {
                 const noteId = String(localNote.id || localNote.createdAt || Date.now());
-                const docRef = doc(db, 'users', user.uid, 'notes', noteId);
-                await setDoc(docRef, { ...localNote, id: noteId }, { merge: true }).catch(() => {});
+                if (!deletedIds.has(noteId)) {
+                  const docRef = doc(db, 'users', activeUser.uid, 'notes', noteId);
+                  await setDoc(docRef, { ...localNote, id: noteId }, { merge: true }).catch(() => {});
+                }
               }
             }
           }
         } catch (_) {}
       }
 
-      // 1. Real-time Notes Listener
-      const notesRef = collection(db, 'users', user.uid, 'notes');
-      const q = query(notesRef, orderBy('createdAt', 'desc'));
+      // 1. Real-time Notes Listener (Listens to all notes without restrictive order queries that can omit docs)
+      const notesRef = collection(db, 'users', activeUser.uid, 'notes');
 
-      unsubscribeFirestore = onSnapshot(q, (snapshot) => {
+      unsubscribeFirestore = onSnapshot(notesRef, (snapshot) => {
         cachedNotes = snapshot.docs.map(doc => ({
           id: doc.id,
           ...doc.data()
         })).filter(n => !n.isDeleted);
+        // Sort: pinned first, then newest
+        cachedNotes.sort((a, b) => {
+          if (a.isPinned && !b.isPinned) return -1;
+          if (!a.isPinned && b.isPinned) return 1;
+          return (b.createdAt || 0) - (a.createdAt || 0);
+        });
         saveLocalNotes();
         notifyNotesChanged();
       }, (err) => {
@@ -97,7 +113,7 @@ export async function initDb(user) {
       });
 
       // 2. Real-time AI Keys Sync from Phone App
-      const settingsRef = doc(db, 'users', user.uid, 'settings', 'ai_keys');
+      const settingsRef = doc(db, 'users', activeUser.uid, 'settings', 'ai_keys');
       unsubscribeSettings = onSnapshot(settingsRef, (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
@@ -186,6 +202,7 @@ function saveLocalNotes() {
 }
 
 export async function saveNote(note, user) {
+  const activeUser = user || getCurrentUser();
   const noteId = note.id ? String(note.id) : String(note.createdAt || Date.now());
   const noteData = {
     ...note,
@@ -195,7 +212,7 @@ export async function saveNote(note, user) {
   };
 
   // Ensure Firestore is connected if user is signed in
-  if (!db && user && user.isCloud) {
+  if (!db && activeUser && activeUser.isCloud) {
     try {
       const fbConfigStr = localStorage.getItem('thoughtdrop_firebase_config') || JSON.stringify(DEFAULT_FIREBASE_CONFIG);
       const config = JSON.parse(fbConfigStr);
@@ -204,12 +221,12 @@ export async function saveNote(note, user) {
     } catch (_) {}
   }
 
-  if (db && user && user.isCloud) {
+  if (db && activeUser && activeUser.isCloud) {
     try {
-      const docRef = doc(db, 'users', user.uid, 'notes', noteId);
+      const docRef = doc(db, 'users', activeUser.uid, 'notes', noteId);
       await setDoc(docRef, noteData, { merge: true });
       // Clean up tombstone if present
-      const tombstoneRef = doc(db, 'users', user.uid, 'deleted_notes', noteId);
+      const tombstoneRef = doc(db, 'users', activeUser.uid, 'deleted_notes', noteId);
       deleteDoc(tombstoneRef).catch(() => {});
     } catch (err) {
       console.error("Firestore save failed, saving locally:", err);
@@ -217,7 +234,7 @@ export async function saveNote(note, user) {
         window.showSyncWarning("Cloud sync error: " + err.message);
       }
     }
-  } else if (!user || !user.isCloud) {
+  } else if (!activeUser || !activeUser.isCloud) {
     if (typeof window.showSyncWarning === 'function') {
       window.showSyncWarning("Saved locally. Click 'Sign in with Google' to sync with your phone.");
     }
@@ -236,30 +253,31 @@ export async function saveNote(note, user) {
 }
 
 export async function deleteNote(noteId, user) {
+  const activeUser = user || getCurrentUser();
   const idStr = String(noteId);
   const rawTs = idStr.replace(/^note_/, '');
 
-  if (db && user && user.isCloud) {
+  if (db && activeUser && activeUser.isCloud) {
     try {
       // 1. Delete note document(s) from Firestore
-      const docRef1 = doc(db, 'users', user.uid, 'notes', idStr);
+      const docRef1 = doc(db, 'users', activeUser.uid, 'notes', idStr);
       await deleteDoc(docRef1);
 
       if (rawTs !== idStr) {
-        const docRef2 = doc(db, 'users', user.uid, 'notes', rawTs);
+        const docRef2 = doc(db, 'users', activeUser.uid, 'notes', rawTs);
         await deleteDoc(docRef2).catch(() => {});
       } else {
-        const docRef2 = doc(db, 'users', user.uid, 'notes', 'note_' + idStr);
+        const docRef2 = doc(db, 'users', activeUser.uid, 'notes', 'note_' + idStr);
         await deleteDoc(docRef2).catch(() => {});
       }
 
       // 2. Add to deleted_notes tombstone collection so phone immediately purges it
       const tombstoneData = { id: idStr, deletedAt: Date.now() };
-      const tombstoneRef1 = doc(db, 'users', user.uid, 'deleted_notes', idStr);
+      const tombstoneRef1 = doc(db, 'users', activeUser.uid, 'deleted_notes', idStr);
       await setDoc(tombstoneRef1, tombstoneData).catch(() => {});
 
       if (rawTs !== idStr) {
-        const tombstoneRef2 = doc(db, 'users', user.uid, 'deleted_notes', rawTs);
+        const tombstoneRef2 = doc(db, 'users', activeUser.uid, 'deleted_notes', rawTs);
         await setDoc(tombstoneRef2, tombstoneData).catch(() => {});
       }
     } catch (err) {
@@ -273,11 +291,12 @@ export async function deleteNote(noteId, user) {
 }
 
 export async function togglePinNote(noteId, user) {
+  const activeUser = user || getCurrentUser();
   const note = cachedNotes.find(n => n.id === noteId);
   if (!note) return;
 
   const updated = { ...note, isPinned: !note.isPinned };
-  await saveNote(updated, user);
+  await saveNote(updated, activeUser);
 }
 
 export function onNotesChanged(callback) {
