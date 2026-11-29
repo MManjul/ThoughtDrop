@@ -270,7 +270,7 @@ fun NoteCard(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onScheduleClick() }
+                        .clickable { onScheduleClick?.invoke() }
                 ) {
                     Row(
                         modifier = Modifier
