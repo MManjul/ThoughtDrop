@@ -187,6 +187,7 @@ window.resetTokenStats = resetTokenStats;
 function resolveGeminiModelEndpoint(modelName) {
   switch (modelName) {
     case 'gemini-4-hydrogen':
+    case 'gemini-4-neon':
       return 'gemini-2.5-flash';
     case 'gemini-3.8-flash':
       return 'gemini-2.0-flash';

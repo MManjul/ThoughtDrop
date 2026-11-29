@@ -539,6 +539,7 @@ fun SettingsDialog(
 
                     val models = listOf(
                         Triple("gemini-4-hydrogen", "Gemini 4 Hydrogen", "Flagship 1M Context • Non-destructive whiteboard OCR"),
+                        Triple("gemini-4-neon", "Gemini 4 Neon", "Ultra-fast creative & analytical synthesis"),
                         Triple("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", "Sub-second real-time voice synthesis"),
                         Triple("gemini-3.5-flash", "Gemini 3.5 Flash", "Balanced high-speed multi-modal model"),
                         Triple("gemini-flash-lite-latest", "Gemini Flash Lite Latest", "Lightweight preview tier")
