@@ -68,13 +68,13 @@ body {
   background: radial-gradient(circle at 50% 50%, rgba(10, 18, 14, 0.4) 0%, transparent 100%);
 }
 
-/* App Container - Centered Phone-like Elegance on Desktop, Edge-to-Edge on Mobile */
+/* App Container - Responsive Wide Studio (Grid on Desktop, Edge-to-Edge on Mobile) */
 .app-container {
   position: relative;
   z-index: 1;
-  max-width: 720px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 16px 18px 120px 18px;
+  padding: 24px 28px 130px 28px;
 }
 
 /* ==========================================================================
@@ -416,12 +416,12 @@ body {
 }
 
 /* ==========================================================================
-   5. NOTE FEED CARDS (Signature ThoughtDrop Obsidian-Emerald Cards)
+   5. NOTE FEED CARDS (Signature ThoughtDrop Obsidian-Emerald Cards Grid)
    ========================================================================== */
 .notes-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 20px;
 }
 
 .note-card {
@@ -430,12 +430,14 @@ body {
   -webkit-backdrop-filter: blur(16px);
   border: 1.2px solid var(--border-glass);
   border-radius: 20px;
-  padding: 16px 18px;
+  padding: 18px 20px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   cursor: pointer;
   transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .note-card:hover {
@@ -912,8 +914,9 @@ body {
 /* Empty State */
 .empty-state {
   text-align: center;
-  padding: 48px 20px;
+  padding: 60px 20px;
   color: var(--text-muted);
+  grid-column: 1 / -1;
 }
 
 .empty-icon {
@@ -923,7 +926,14 @@ body {
 }
 
 /* Responsive tweaks */
-@media (max-width: 600px) {
+@media (max-width: 900px) {
+  .notes-grid {
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 16px;
+  }
+}
+
+@media (max-width: 680px) {
   .app-container {
     padding: 12px 14px 110px 14px;
   }
@@ -936,5 +946,9 @@ body {
   .glowing-3d-orb {
     width: 95px;
     height: 95px;
+  }
+  .notes-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
   }
 }
