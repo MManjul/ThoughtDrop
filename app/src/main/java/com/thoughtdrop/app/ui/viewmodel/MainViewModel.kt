@@ -58,6 +58,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val syncManager = FirebaseSyncManager.getInstance()
     val calendarManager = com.thoughtdrop.app.data.calendar.CalendarManager(application)
 
+    private val _calendarConsentRequest = MutableStateFlow<Pair<android.app.PendingIntent, NoteEntity?>?>(null)
+    val calendarConsentRequest: StateFlow<Pair<android.app.PendingIntent, NoteEntity?>?> = _calendarConsentRequest.asStateFlow()
+
+    private val _calendarStatusMessage = MutableStateFlow<String?>(null)
+    val calendarStatusMessage: StateFlow<String?> = _calendarStatusMessage.asStateFlow()
+
     init {
         viewModelScope.launch {
             syncManager.currentUser.collect { user ->
@@ -241,6 +247,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                                 noteDao.updateNote(syncedNote)
                                 syncManager.pushNoteToCloud(syncedNote)
+                                _calendarStatusMessage.value = "✓ Added to Google Calendar (${savedNote.eventDate})"
+                            } else if (calRes.needsResolution && calRes.pendingIntent != null) {
+                                _calendarConsentRequest.value = calRes.pendingIntent to savedNote
+                            } else {
+                                _calendarStatusMessage.value = "Saved to Important Dates — tap Sync to add to Google Calendar"
                             }
                         }
                     }
@@ -655,11 +666,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val updated = note.copy(calendarSynced = true, calendarEventId = res.calendarEventId)
                 noteDao.updateNote(updated)
                 syncManager.pushNoteToCloud(updated)
+                _calendarStatusMessage.value = "✓ Added to Google Calendar (${note.eventDate})"
+            } else if (res.needsResolution && res.pendingIntent != null) {
+                _calendarConsentRequest.value = res.pendingIntent to note
             } else {
                 // Open Google Calendar Intent fallback so user can always save in 1 tap
                 calendarManager.openCalendarFallbackIntent(note)
+                _calendarStatusMessage.value = "Opening Google Calendar app..."
             }
         }
+    }
+
+    fun onCalendarConsentResult(data: android.content.Intent?, targetNote: NoteEntity?) {
+        _calendarConsentRequest.value = null
+        val token = calendarManager.extractTokenFromResolutionIntent(data)
+        if (token == null) {
+            if (targetNote != null) {
+                calendarManager.openCalendarFallbackIntent(targetNote)
+            }
+            return
+        }
+        viewModelScope.launch {
+            if (targetNote != null) {
+                val res = calendarManager.syncNoteToGoogleCalendar(targetNote, overrideToken = token)
+                if (res.synced) {
+                    val updated = targetNote.copy(calendarSynced = true, calendarEventId = res.calendarEventId)
+                    noteDao.updateNote(updated)
+                    syncManager.pushNoteToCloud(updated)
+                    _calendarStatusMessage.value = "✓ Added to Google Calendar (${targetNote.eventDate})"
+                } else {
+                    calendarManager.openCalendarFallbackIntent(targetNote)
+                }
+            }
+        }
+    }
+
+    fun dismissCalendarStatus() {
+        _calendarStatusMessage.value = null
+    }
+
+    fun dismissCalendarConsent() {
+        _calendarConsentRequest.value = null
     }
 
     override fun onCleared() {

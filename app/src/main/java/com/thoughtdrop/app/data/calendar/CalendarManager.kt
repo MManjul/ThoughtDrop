@@ -1,5 +1,6 @@
 package com.thoughtdrop.app.data.calendar
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
@@ -29,6 +30,13 @@ data class CalendarSyncResult(
     val synced: Boolean,
     val calendarEventId: String? = null,
     val needsResolution: Boolean = false,
+    val pendingIntent: PendingIntent? = null,
+    val error: String? = null
+)
+
+data class CalendarAuthState(
+    val accessToken: String? = null,
+    val pendingIntent: PendingIntent? = null,
     val error: String? = null
 )
 
@@ -46,10 +54,10 @@ class CalendarManager(private val context: Context) {
     private val gson = Gson()
 
     /**
-     * Silently attempts to get a Google OAuth2 access token with Calendar scope.
-     * Returns null if interactive consent is required or user is not signed in.
+     * Attempts to get a Google OAuth2 access token with Calendar scope.
+     * If interactive consent is needed for the first time, returns pendingIntent.
      */
-    private suspend fun getSilentCalendarAccessToken(): String? = suspendCancellableCoroutine { cont ->
+    suspend fun getCalendarAuthorization(): CalendarAuthState = suspendCancellableCoroutine { cont ->
         try {
             val request = AuthorizationRequest.builder()
                 .setRequestedScopes(listOf(Scope(CALENDAR_SCOPE)))
@@ -58,37 +66,59 @@ class CalendarManager(private val context: Context) {
             Identity.getAuthorizationClient(context)
                 .authorize(request)
                 .addOnSuccessListener { result ->
-                    if (!result.hasResolution() && !result.accessToken.isNullOrBlank()) {
-                        cont.resume(result.accessToken)
+                    if (result.hasResolution()) {
+                        cont.resume(CalendarAuthState(pendingIntent = result.pendingIntent))
+                    } else if (!result.accessToken.isNullOrBlank()) {
+                        cont.resume(CalendarAuthState(accessToken = result.accessToken))
                     } else {
-                        cont.resume(null)
+                        cont.resume(CalendarAuthState(error = "No access token returned"))
                     }
                 }
                 .addOnFailureListener { e ->
-                    Log.w(TAG, "Silent calendar auth failed: ${e.message}")
-                    cont.resume(null)
+                    Log.w(TAG, "Calendar auth failed: ${e.message}")
+                    cont.resume(CalendarAuthState(error = e.localizedMessage))
                 }
         } catch (e: Exception) {
             Log.w(TAG, "Auth client error: ${e.message}")
-            cont.resume(null)
+            cont.resume(CalendarAuthState(error = e.localizedMessage))
+        }
+    }
+
+    fun extractTokenFromResolutionIntent(data: Intent?): String? {
+        if (data == null) return null
+        return try {
+            val result = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
+            result.accessToken
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to extract token from intent: ${e.message}")
+            null
         }
     }
 
     /**
      * Automatically syncs a note's important date to Google Calendar via REST API v3.
      */
-    suspend fun syncNoteToGoogleCalendar(note: NoteEntity): CalendarSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncNoteToGoogleCalendar(note: NoteEntity, overrideToken: String? = null): CalendarSyncResult = withContext(Dispatchers.IO) {
         val eventDate = note.eventDate
         if (eventDate.isNullOrBlank()) {
             return@withContext CalendarSyncResult(synced = false, error = "No event date found")
         }
 
-        val token = getSilentCalendarAccessToken()
-            ?: return@withContext CalendarSyncResult(
+        val token = overrideToken ?: run {
+            val authState = getCalendarAuthorization()
+            if (authState.pendingIntent != null) {
+                return@withContext CalendarSyncResult(
+                    synced = false,
+                    needsResolution = true,
+                    pendingIntent = authState.pendingIntent,
+                    error = "Google Calendar permission required"
+                )
+            }
+            authState.accessToken ?: return@withContext CalendarSyncResult(
                 synced = false,
-                needsResolution = true,
-                error = "Google Calendar permission required for automatic background sync"
+                error = authState.error ?: "Google Sign-In required"
             )
+        }
 
         try {
             val payload = buildCalendarEventPayload(note, eventDate)

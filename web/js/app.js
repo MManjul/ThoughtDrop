@@ -10,6 +10,7 @@ import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarTok
 import { exportNotePdf } from './pdf.js';
 
 let allNotes = [];
+let activeSection = 'notes'; // 'notes' | 'dates'
 let activeSmartFilter = 'all'; // 'all', 'voice', 'tasks', 'pinned'
 let selectedCategory = 'all';
 let searchQuery = '';
@@ -110,6 +111,13 @@ function setupEventListeners() {
   document.getElementById('search-input')?.addEventListener('input', (e) => {
     searchQuery = e.target.value.toLowerCase().trim();
     renderNotesGrid();
+  });
+
+  // Top-Level 2-Section Switcher (Notes vs. Important Dates)
+  document.getElementById('section-switcher')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.section-tab-btn');
+    if (!btn) return;
+    switchTopSection(btn.dataset.section || 'notes');
   });
 
   // Filter Pills (All, Voice, Tasks, Pinned, and Tags)
@@ -387,8 +395,9 @@ async function handleRefineNote() {
     };
 
     // Automatic background sync to Google Calendar if a date was detected
+    let calRes = null;
     if (newNote.isCalendarEvent && newNote.eventDate) {
-      const calRes = await syncEventToGoogleCalendar(newNote);
+      calRes = await syncEventToGoogleCalendar(newNote);
       if (calRes.synced) {
         newNote.calendarSynced = true;
         newNote.calendarEventId = calRes.calendarEventId;
@@ -403,7 +412,23 @@ async function handleRefineNote() {
     const previewContainer = document.getElementById('capture-image-preview-container');
     if (previewContainer) previewContainer.style.display = 'none';
 
-    refineBtn.innerHTML = newNote.calendarSynced ? `✓ Saved &amp; Added to Calendar!` : `✓ Saved!`;
+    if (newNote.isCalendarEvent && newNote.eventDate) {
+      switchTopSection('dates');
+      if (calRes && !calRes.synced) {
+        if (calRes.needsAuth) {
+          if (confirm("Saved to Important Dates!\n\nTo add it to Google Calendar automatically, please authorize Google Calendar access now. Click OK to connect, or Cancel to open the pre-filled Google Calendar link.")) {
+            window.syncSingleNoteToCalendar(newNote.id || String(newNote.createdAt));
+          } else {
+            window.open(buildGoogleCalendarUrl(newNote), '_blank');
+          }
+        } else {
+          alert("Saved to Important Dates!\n\nGoogle Calendar API notice: " + (calRes.error || "API not enabled") + "\n\nOpening pre-filled Google Calendar link so you can save it in 1 click.");
+          window.open(calRes.fallbackUrl || buildGoogleCalendarUrl(newNote), '_blank');
+        }
+      }
+    }
+
+    refineBtn.innerHTML = newNote.calendarSynced ? `✓ Added to Google Calendar!` : `✓ Saved!`;
     setTimeout(() => {
       refineBtn.disabled = false;
       refineBtn.innerHTML = origBtnText;
@@ -456,42 +481,57 @@ async function handleSaveRawNote() {
   closeCaptureModal();
 }
 
-// Render Notes Grid (Exact Phone Layout Match)
+export function switchTopSection(section) {
+  activeSection = section === 'dates' ? 'dates' : 'notes';
+  document.querySelectorAll('.section-tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.section === activeSection);
+  });
+  renderNotesGrid();
+}
+
+// Render Notes Grid (Completely Separated from Important Dates)
 function renderNotesGrid() {
+  const notesContainer = document.getElementById('notes-section-container');
   const grid = document.getElementById('notes-grid');
   const datesSection = document.getElementById('important-dates-section');
   if (!grid) return;
 
-  // Counts for pills
-  const audioCount = allNotes.filter(n => (n.audioPath || n.audioDuration || n.hasAudio)).length;
-  const tasksCount = allNotes.filter(n => Array.isArray(n.actionItems) && n.actionItems.length > 0).length;
-  const pinnedCount = allNotes.filter(n => n.isPinned).length;
-  const datesCount = allNotes.filter(n => Boolean(n.eventDate)).length;
+  const regularNotes = allNotes.filter(n => !n.eventDate);
+  const dateNotes = allNotes.filter(n => Boolean(n.eventDate));
+
+  // Top-level tab counts
+  const tabCountNotes = document.getElementById('tab-count-notes');
+  const tabCountDates = document.getElementById('tab-count-dates');
+  if (tabCountNotes) tabCountNotes.textContent = `(${regularNotes.length})`;
+  if (tabCountDates) tabCountDates.textContent = `(${dateNotes.length})`;
+
+  // Counts for notes sub-pills
+  const audioCount = regularNotes.filter(n => (n.audioPath || n.audioDuration || n.hasAudio)).length;
+  const tasksCount = regularNotes.filter(n => Array.isArray(n.actionItems) && n.actionItems.length > 0).length;
+  const pinnedCount = regularNotes.filter(n => n.isPinned).length;
 
   const countAll = document.getElementById('count-all');
   const countVoice = document.getElementById('count-voice');
   const countTasks = document.getElementById('count-tasks');
   const countPinned = document.getElementById('count-pinned');
-  const countDates = document.getElementById('count-dates');
 
-  if (countAll) countAll.textContent = `(${allNotes.length})`;
+  if (countAll) countAll.textContent = `(${regularNotes.length})`;
   if (countVoice) countVoice.textContent = `(${audioCount})`;
   if (countTasks) countTasks.textContent = `(${tasksCount})`;
   if (countPinned) countPinned.textContent = `(${pinnedCount})`;
-  if (countDates) countDates.textContent = `(${datesCount})`;
 
-  if (activeSmartFilter === 'dates') {
-    grid.style.display = 'none';
+  if (activeSection === 'dates') {
+    if (notesContainer) notesContainer.style.display = 'none';
     if (datesSection) datesSection.style.display = 'flex';
     renderImportantDatesSection();
     return;
   } else {
-    grid.style.display = 'grid';
+    if (notesContainer) notesContainer.style.display = 'block';
     if (datesSection) datesSection.style.display = 'none';
   }
 
-  // Filter notes
-  let filtered = allNotes.filter(note => {
+  // Filter regular notes only
+  let filtered = regularNotes.filter(note => {
     if (activeSmartFilter === 'voice') {
       if (!note.audioPath && !note.audioDuration && !note.hasAudio) return false;
     } else if (activeSmartFilter === 'tasks') {
@@ -691,12 +731,8 @@ function renderImportantDatesSection() {
     else if (diffDays > 1) countdownLabel = `In ${diffDays} days`;
     else countdownLabel = `${Math.abs(diffDays)}d ago`;
 
-    const formattedDate = eventDt.toLocaleDateString('en-US', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    });
+    const monthShort = eventDt.toLocaleDateString('en-US', { month: 'short' }).toUpperCase();
+    const dayPad = String(d).padStart(2, '0');
 
     let timeBadge = 'All Day';
     if (note.eventType === 'timed' && note.eventTime) {
@@ -708,19 +744,26 @@ function renderImportantDatesSection() {
     const fallbackUrl = buildGoogleCalendarUrl(note);
 
     return `
-      <div class="note-card" data-id="${note.id}">
-        <div class="note-card-header">
-          <div class="note-card-meta-left">
-            <span class="date-chip">📅 ${formattedDate} • ${timeBadge}</span>
-            <span class="countdown-pill">${countdownLabel}</span>
+      <div class="date-event-card" data-id="${note.id}">
+        <div class="date-event-top">
+          <div class="date-block-box">
+            <span class="date-block-month">${monthShort}</span>
+            <span class="date-block-day">${dayPad}</span>
           </div>
-          <div class="note-card-meta-right">
-            <button class="icon-btn-round" title="Delete Date" onclick="event.stopPropagation(); deleteImportantDate('${note.id}')">🗑️</button>
+
+          <div class="date-event-details">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
+                <span class="countdown-pill">${countdownLabel}</span>
+                <span class="date-chip" style="padding: 2px 8px; font-size: 10px;">${timeBadge}</span>
+              </div>
+              <button class="icon-btn-round" title="Delete Date" onclick="event.stopPropagation(); deleteImportantDate('${note.id}')">🗑️</button>
+            </div>
+
+            <h3 class="note-card-title" style="margin-bottom: 4px;">${escapeHtml(note.eventTitle || note.title || 'Important Date')}</h3>
+            <p class="note-card-summary" style="margin-bottom: 0;">${escapeHtml(note.eventDescription || note.summary || note.transcript || '')}</p>
           </div>
         </div>
-
-        <h3 class="note-card-title">${escapeHtml(note.eventTitle || note.title || 'Important Date')}</h3>
-        <p class="note-card-summary">${escapeHtml(note.eventDescription || note.summary || note.transcript || '')}</p>
 
         <div class="gcal-status-bar" onclick="event.stopPropagation()">
           ${note.calendarSynced ? `
@@ -735,7 +778,7 @@ function renderImportantDatesSection() {
     `;
   }).join('');
 
-  datesGrid.querySelectorAll('.note-card').forEach(card => {
+  datesGrid.querySelectorAll('.date-event-card').forEach(card => {
     card.addEventListener('click', () => {
       const note = allNotes.find(n => n.id === card.dataset.id);
       if (note) openDetailModal(note);

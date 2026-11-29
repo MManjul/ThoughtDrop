@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -108,8 +109,34 @@ fun HomeScreen(
     var selectedNoteForDetail by remember { mutableStateOf<NoteEntity?>(null) }
     var noteToSchedule by remember { mutableStateOf<NoteEntity?>(null) }
     var noteToDelete by remember { mutableStateOf<NoteEntity?>(null) }
+    var activeSection by remember { mutableStateOf(0) } // 0 = Notes, 1 = Important Dates
     var activeSmartFilter by remember { mutableStateOf(SmartFilter.ALL) }
     var feedPreviewImage by remember { mutableStateOf<String?>(null) }
+
+    val calendarConsentRequest by viewModel.calendarConsentRequest.collectAsState()
+    val calendarStatusMessage by viewModel.calendarStatusMessage.collectAsState()
+    var pendingConsentNote by remember { mutableStateOf<NoteEntity?>(null) }
+
+    val calendarConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onCalendarConsentResult(result.data, pendingConsentNote)
+        pendingConsentNote = null
+    }
+
+    LaunchedEffect(calendarConsentRequest) {
+        calendarConsentRequest?.let { (pendingIntent, targetNote) ->
+            pendingConsentNote = targetNote
+            viewModel.dismissCalendarConsent()
+            try {
+                calendarConsentLauncher.launch(IntentSenderRequest.Builder(pendingIntent).build())
+            } catch (_: Exception) {
+                if (targetNote != null) {
+                    viewModel.calendarManager.openCalendarFallbackIntent(targetNote)
+                }
+            }
+        }
+    }
 
     val listState = rememberLazyListState()
 
@@ -183,15 +210,37 @@ fun HomeScreen(
         }
     }
 
-    // Filter notes
-    val filteredNotes = remember(notes, activeSmartFilter, selectedCategory, searchQuery) {
+    LaunchedEffect(calendarStatusMessage) {
+        calendarStatusMessage?.let { msg ->
+            snackbarHostState.showSnackbar(message = msg, duration = SnackbarDuration.Short)
+            viewModel.dismissCalendarStatus()
+        }
+    }
+
+    // Completely Separate Sections: Regular Notes vs. Important Dates
+    val regularNotes = remember(notes) { notes.filter { it.eventDate.isNullOrBlank() } }
+    val importantDateNotes = remember(notes, searchQuery) {
+        val dates = notes.filter { !it.eventDate.isNullOrBlank() }.sortedBy { it.eventDate }
+        if (searchQuery.isNotBlank()) {
+            dates.filter {
+                it.title.contains(searchQuery, ignoreCase = true) ||
+                it.summary.contains(searchQuery, ignoreCase = true) ||
+                (it.eventDate ?: "").contains(searchQuery, ignoreCase = true)
+            }
+        } else {
+            dates
+        }
+    }
+
+    // Filter regular notes
+    val filteredNotes = remember(regularNotes, activeSmartFilter, selectedCategory, searchQuery) {
         val base = when (activeSmartFilter) {
-            SmartFilter.ALL -> notes
-            SmartFilter.AUDIO_ONLY -> notes.filter { !it.audioPath.isNullOrBlank() }
-            SmartFilter.TASKS_ONLY -> notes.filter { it.getActionItems().isNotEmpty() }
-            SmartFilter.PINNED_ONLY -> notes.filter { it.isPinned }
-            SmartFilter.DATES_ONLY -> notes.filter { !it.eventDate.isNullOrBlank() }.sortedBy { it.eventDate }
-            SmartFilter.INSIGHTS_ONLY -> notes.filter { it.getKeyPoints().isNotEmpty() }
+            SmartFilter.ALL -> regularNotes
+            SmartFilter.AUDIO_ONLY -> regularNotes.filter { !it.audioPath.isNullOrBlank() }
+            SmartFilter.TASKS_ONLY -> regularNotes.filter { it.getActionItems().isNotEmpty() }
+            SmartFilter.PINNED_ONLY -> regularNotes.filter { it.isPinned }
+            SmartFilter.DATES_ONLY -> regularNotes
+            SmartFilter.INSIGHTS_ONLY -> regularNotes.filter { it.getKeyPoints().isNotEmpty() }
         }
         val catFiltered = if (selectedCategory != null) {
             base.filter { it.category.equals(selectedCategory, ignoreCase = true) }
@@ -208,10 +257,10 @@ fun HomeScreen(
         }
     }
 
-    val audioCount = remember(notes) { notes.count { !it.audioPath.isNullOrBlank() } }
-    val tasksCount = remember(notes) { notes.count { it.getActionItems().isNotEmpty() } }
-    val pinnedCount = remember(notes) { notes.count { it.isPinned } }
-    val datesCount = remember(notes) { notes.count { !it.eventDate.isNullOrBlank() } }
+    val audioCount = remember(regularNotes) { regularNotes.count { !it.audioPath.isNullOrBlank() } }
+    val tasksCount = remember(regularNotes) { regularNotes.count { it.getActionItems().isNotEmpty() } }
+    val pinnedCount = remember(regularNotes) { regularNotes.count { it.isPinned } }
+    val datesCount = importantDateNotes.size
 
     val startRecordingAction = {
         if (!hasRecordPermission) {
@@ -427,6 +476,56 @@ fun HomeScreen(
                     }
                 }
 
+                // 1.5. Top-Level 2-Section Switcher: 📝 Notes vs. 📅 Important Dates
+                item(key = "section_switcher") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0x990D1913),
+                        border = BorderStroke(1.dp, GlassBorderBrush),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (activeSection == 0) accentAmber else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activeSection = 0 }
+                            ) {
+                                Text(
+                                    text = "📝 Notes (${regularNotes.size})",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeSection == 0) Color.Black else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (activeSection == 1) accentAmber else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activeSection = 1 }
+                            ) {
+                                Text(
+                                    text = "📅 Important Dates ($datesCount)",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeSection == 1) Color.Black else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 2. Search Capsule (Exact match: compact rounded bar)
                 item(key = "search_capsule") {
                     Surface(
@@ -499,7 +598,8 @@ fun HomeScreen(
                     }
                 }
 
-                // 3. Category Filter Pills: All (3), Voice (3), Tasks (2), Pinned (1)
+                if (activeSection == 0) {
+                // 3. Category Filter Pills: All, Voice, Tasks, Pinned
                 item(key = "category_filter_pills") {
                     Row(
                         modifier = Modifier
@@ -511,7 +611,7 @@ fun HomeScreen(
                         FilterCapsule(
                             icon = Icons.Outlined.GridView,
                             label = "All",
-                            count = notes.size,
+                            count = regularNotes.size,
                             isSelected = activeSmartFilter == SmartFilter.ALL && selectedCategory == null,
                             accentColor = accentAmber,
                             onClick = {
@@ -555,19 +655,6 @@ fun HomeScreen(
                             accentColor = accentAmber,
                             onClick = {
                                 activeSmartFilter = if (activeSmartFilter == SmartFilter.PINNED_ONLY) SmartFilter.ALL else SmartFilter.PINNED_ONLY
-                                viewModel.selectCategory(null)
-                            }
-                        )
-
-                        // Important Dates (Dedicated Calendar Section)
-                        FilterCapsule(
-                            icon = Icons.Outlined.CalendarToday,
-                            label = "Dates",
-                            count = datesCount,
-                            isSelected = activeSmartFilter == SmartFilter.DATES_ONLY,
-                            accentColor = accentAmber,
-                            onClick = {
-                                activeSmartFilter = if (activeSmartFilter == SmartFilter.DATES_ONLY) SmartFilter.ALL else SmartFilter.DATES_ONLY
                                 viewModel.selectCategory(null)
                             }
                         )
@@ -709,35 +796,7 @@ fun HomeScreen(
                     }
                 }
 
-                // Dedicated Important Dates Section Header
-                if (activeSmartFilter == SmartFilter.DATES_ONLY) {
-                    item(key = "important_dates_header") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = Color(0x1F10B981),
-                            border = BorderStroke(1.dp, Color(0x4D10B981)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text(
-                                    text = "📅 Important Dates & Google Calendar",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = TextPrimary
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = "Say \"save this day in my calendar\" — AI refines your message and schedules timed, early-morning (8 AM), or full-day events automatically.",
-                                    fontSize = 11.5.sp,
-                                    color = Color(0xFFD1D5DB),
-                                    lineHeight = 16.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 5. Notes Feed (Recent Notes)
+                // 5. Notes Feed (Section 0)
                 if (filteredNotes.isEmpty()) {
                     item(key = "empty_state") {
                         Box(
@@ -795,17 +854,86 @@ fun HomeScreen(
                             onTogglePin = { viewModel.togglePin(note) },
                             onDelete = { noteToDelete = note },
                             onToggleActionItem = { item -> viewModel.toggleActionItem(note, item) },
-                            onScheduleClick = {
-                                if (!note.eventDate.isNullOrBlank()) {
-                                    viewModel.syncNoteToCalendar(note)
-                                } else {
-                                    noteToSchedule = note
-                                }
-                            },
+                            onScheduleClick = { noteToSchedule = note },
                             onImageClick = { imgPath -> feedPreviewImage = imgPath },
                             accentColor = accentAmber
                         )
                     }
+                }
+                } else {
+                // Dedicated Important Dates Section (Section 1)
+                item(key = "important_dates_header") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0x1F10B981),
+                        border = BorderStroke(1.dp, Color(0x4D10B981)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "📅 Important Dates & Google Calendar",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Text(
+                                text = "Say \"save this day in my calendar\" — AI refines your message and schedules timed, early-morning (8 AM), or full-day events automatically.",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFFD1D5DB),
+                                lineHeight = 16.sp
+                            )
+                        }
+                    }
+                }
+
+                if (importantDateNotes.isEmpty()) {
+                    item(key = "dates_empty_state") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 40.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Icon(
+                                    Icons.Outlined.CalendarToday,
+                                    contentDescription = null,
+                                    tint = accentAmber,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Text(
+                                    text = "No Important Dates Yet",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    textAlign = TextAlign.Center
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Tap the mic orb below and say \"Save December 15 in my calendar for Mom's birthday\".",
+                                    fontSize = 12.sp,
+                                    color = TextSecondary,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    items(importantDateNotes, key = { "date_${it.id}" }) { dateNote ->
+                        ImportantDateCard(
+                            note = dateNote,
+                            onCardClick = { selectedNoteForDetail = dateNote },
+                            onSyncCalendarClick = { viewModel.syncNoteToCalendar(dateNote) },
+                            onDelete = { noteToDelete = dateNote },
+                            accentColor = accentAmber
+                        )
+                    }
+                }
                 }
             }
         }

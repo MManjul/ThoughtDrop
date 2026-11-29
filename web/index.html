@@ -41,6 +41,18 @@
       </div>
     </header>
 
+    <!-- 1.5 Top-Level 2-Section Switcher: 📝 Notes vs. 📅 Important Dates -->
+    <div class="section-switcher" id="section-switcher">
+      <button class="section-tab-btn active" data-section="notes" id="tab-notes-btn">
+        <span>📝 Notes</span>
+        <span class="section-tab-count" id="tab-count-notes">(0)</span>
+      </button>
+      <button class="section-tab-btn" data-section="dates" id="tab-dates-btn">
+        <span>📅 Important Dates</span>
+        <span class="section-tab-count" id="tab-count-dates">(0)</span>
+      </button>
+    </div>
+
     <!-- 2. Search Capsule (Exact match: compact rounded bar) -->
     <div class="search-capsule">
       <span class="search-lens-icon">
@@ -65,67 +77,65 @@
       </button>
     </div>
 
-    <!-- 3. Horizontal Filter Pills: All (X), Voice (X), Tasks (X), Pinned (X), Tags -->
-    <div class="filter-pills-row" id="filter-pills-row">
-      <button class="pill-btn active" data-filter="all">
-        <span class="pill-icon">⊞</span>
-        <span class="pill-label">All</span>
-        <span class="pill-count" id="count-all">(0)</span>
-      </button>
-      <button class="pill-btn" data-filter="voice">
-        <span class="pill-icon">ıll</span>
-        <span class="pill-label">Voice</span>
-        <span class="pill-count" id="count-voice">(0)</span>
-      </button>
-      <button class="pill-btn" data-filter="tasks">
-        <span class="pill-icon">≚</span>
-        <span class="pill-label">Tasks</span>
-        <span class="pill-count" id="count-tasks">(0)</span>
-      </button>
-      <button class="pill-btn" data-filter="pinned">
-        <span class="pill-icon">🔖</span>
-        <span class="pill-label">Pinned</span>
-        <span class="pill-count" id="count-pinned">(0)</span>
-      </button>
-      <button class="pill-btn" data-filter="dates">
-        <span class="pill-icon">📅</span>
-        <span class="pill-label">Important Dates</span>
-        <span class="pill-count" id="count-dates">(0)</span>
-      </button>
-      <button class="pill-btn" data-category="Idea">#IDEA</button>
-      <button class="pill-btn" data-category="Work">#WORK</button>
-      <button class="pill-btn" data-category="Strategy">#STRATEGY</button>
-      <button class="pill-btn" data-category="Finance">#FINANCE</button>
-      <button class="pill-btn" data-category="Personal">#PERSONAL</button>
-      <button class="pill-btn" data-category="Creative">#CREATIVE</button>
+    <!-- SECTION 1: NOTES -->
+    <div id="notes-section-container">
+      <!-- 3. Horizontal Filter Pills: All (X), Voice (X), Tasks (X), Pinned (X), Tags -->
+      <div class="filter-pills-row" id="filter-pills-row">
+        <button class="pill-btn active" data-filter="all">
+          <span class="pill-icon">⊞</span>
+          <span class="pill-label">All</span>
+          <span class="pill-count" id="count-all">(0)</span>
+        </button>
+        <button class="pill-btn" data-filter="voice">
+          <span class="pill-icon">ıll</span>
+          <span class="pill-label">Voice</span>
+          <span class="pill-count" id="count-voice">(0)</span>
+        </button>
+        <button class="pill-btn" data-filter="tasks">
+          <span class="pill-icon">≚</span>
+          <span class="pill-label">Tasks</span>
+          <span class="pill-count" id="count-tasks">(0)</span>
+        </button>
+        <button class="pill-btn" data-filter="pinned">
+          <span class="pill-icon">🔖</span>
+          <span class="pill-label">Pinned</span>
+          <span class="pill-count" id="count-pinned">(0)</span>
+        </button>
+        <button class="pill-btn" data-category="Idea">#IDEA</button>
+        <button class="pill-btn" data-category="Work">#WORK</button>
+        <button class="pill-btn" data-category="Strategy">#STRATEGY</button>
+        <button class="pill-btn" data-category="Finance">#FINANCE</button>
+        <button class="pill-btn" data-category="Personal">#PERSONAL</button>
+        <button class="pill-btn" data-category="Creative">#CREATIVE</button>
+      </div>
+
+      <!-- 4. Hero Featured Synthesizer Card (Frosted Glass + 3D Orb) -->
+      <section class="hero-synthesizer-card" id="hero-synthesizer-card">
+        <div class="synthesizer-content">
+          <div class="model-badge-pill">
+            <span class="model-dot"></span>
+            <span id="hero-model-label">GEMINI 2.5 FLASH</span>
+          </div>
+          <h2 class="synthesizer-title">Neural Thought Synthesizer</h2>
+          <p class="synthesizer-desc">Sub-second voice synthesis &amp; non-destructive OCR merge.</p>
+          <button class="tap-orb-btn" id="tap-orb-btn">
+            ✦ Tap Orb To Speak
+          </button>
+        </div>
+
+        <div class="synthesizer-orb-wrapper" id="orb-trigger-zone" title="Tap Orb to record voice thought">
+          <div class="orb-halo-ambient"></div>
+          <img class="glowing-3d-orb" src="assets/img_widget_orb.png" alt="Neural 3D Orb">
+        </div>
+      </section>
+
+      <!-- 5. Notes Feed (Recent Synced Notes) -->
+      <main class="notes-grid" id="notes-grid">
+        <!-- Injected via app.js matching phone cards -->
+      </main>
     </div>
 
-    <!-- 4. Hero Featured Synthesizer Card (Frosted Glass + 3D Orb) -->
-    <section class="hero-synthesizer-card" id="hero-synthesizer-card">
-      <div class="synthesizer-content">
-        <div class="model-badge-pill">
-          <span class="model-dot"></span>
-          <span id="hero-model-label">GEMINI 2.5 FLASH</span>
-        </div>
-        <h2 class="synthesizer-title">Neural Thought Synthesizer</h2>
-        <p class="synthesizer-desc">Sub-second voice synthesis &amp; non-destructive OCR merge.</p>
-        <button class="tap-orb-btn" id="tap-orb-btn">
-          ✦ Tap Orb To Speak
-        </button>
-      </div>
-
-      <div class="synthesizer-orb-wrapper" id="orb-trigger-zone" title="Tap Orb to record voice thought">
-        <div class="orb-halo-ambient"></div>
-        <img class="glowing-3d-orb" src="assets/img_widget_orb.png" alt="Neural 3D Orb">
-      </div>
-    </section>
-
-    <!-- 5. Notes Feed (Recent Synced Notes) -->
-    <main class="notes-grid" id="notes-grid">
-      <!-- Injected via app.js matching phone cards -->
-    </main>
-
-    <!-- 5B. Dedicated Important Dates & Google Calendar Section -->
+    <!-- SECTION 2: IMPORTANT DATES & GOOGLE CALENDAR -->
     <section id="important-dates-section" class="important-dates-section" style="display: none;">
       <div class="dates-section-header">
         <div>

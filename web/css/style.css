@@ -916,6 +916,112 @@ body {
 }
 
 /* ==========================================================================
+   1.5 TOP-LEVEL 2-SECTION SWITCHER (Notes vs. Important Dates)
+   ========================================================================== */
+.section-switcher {
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  background: rgba(14, 25, 19, 0.8);
+  border: 1px solid var(--border-glass);
+  border-radius: 24px;
+  margin-bottom: 14px;
+}
+
+.section-tab-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 20px;
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.section-tab-btn:hover {
+  color: #fff;
+}
+
+.section-tab-btn.active {
+  background: var(--accent-amber);
+  color: #000;
+  box-shadow: 0 4px 14px var(--accent-amber-glow);
+}
+
+.section-tab-count {
+  font-size: 11.5px;
+  opacity: 0.85;
+}
+
+/* Distinct Calendar Event Card Layout */
+.date-event-card {
+  background: var(--bg-card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.2px solid var(--border-glass);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  display: flex;
+  flex-direction: column;
+}
+
+.date-event-card:hover {
+  background: var(--bg-card-hover);
+  border-color: var(--border-glass-hover);
+  transform: translateY(-2px);
+}
+
+.date-event-top {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.date-block-box {
+  flex-shrink: 0;
+  width: 66px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.date-block-month {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--accent-amber);
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.date-block-day {
+  font-size: 24px;
+  font-weight: 800;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.date-event-details {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ==========================================================================
    8. IMPORTANT DATES & GOOGLE CALENDAR SECTION
    ========================================================================== */
 .important-dates-section {
