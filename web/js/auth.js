@@ -11,6 +11,7 @@ import {
   signOut as fbSignOut, 
   onAuthStateChanged 
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+import { setStoredCalendarToken } from './calendar.js';
 
 const DEFAULT_FIREBASE_CONFIG = {
   apiKey: "AIzaSyC5Iy3MvBYQyxLnOpnatl_tHFBntFYLFMs",
@@ -80,9 +81,14 @@ export async function loginWithGoogle() {
   }
 
   const provider = new GoogleAuthProvider();
+  provider.addScope('https://www.googleapis.com/auth/calendar.events');
   provider.setCustomParameters({ prompt: 'select_account' });
   try {
     const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    if (credential?.accessToken) {
+      setStoredCalendarToken(credential.accessToken);
+    }
     currentUser = {
       uid: result.user.uid,
       displayName: result.user.displayName,
@@ -98,6 +104,24 @@ export async function loginWithGoogle() {
   }
 }
 
+export async function authorizeGoogleCalendar() {
+  if (!auth) {
+    const config = await resolveFirebaseConfig();
+    const app = getApps().length === 0 ? initializeApp(config) : getApps()[0];
+    auth = getAuth(app);
+  }
+  const provider = new GoogleAuthProvider();
+  provider.addScope('https://www.googleapis.com/auth/calendar.events');
+  provider.setCustomParameters({ prompt: 'consent' });
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+  if (credential?.accessToken) {
+    setStoredCalendarToken(credential.accessToken);
+    return credential.accessToken;
+  }
+  return null;
+}
+
 export async function logout() {
   if (auth) {
     try {
@@ -107,6 +131,7 @@ export async function logout() {
     }
   }
   currentUser = null;
+  setStoredCalendarToken(null);
   localStorage.removeItem('thoughtdrop_local_user');
   notifyListeners();
 }

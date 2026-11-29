@@ -29,7 +29,12 @@ data class NoteEntity(
     val imageListJson: String = "[]",
     val durationSeconds: Int = 0,
     val isPinned: Boolean = false,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val eventDate: String? = null,
+    val eventTime: String? = null,
+    val eventType: String? = null,
+    val calendarEventId: String? = null,
+    val calendarSynced: Boolean = false
 ) {
     fun getKeyPoints(): List<String> {
         return try {

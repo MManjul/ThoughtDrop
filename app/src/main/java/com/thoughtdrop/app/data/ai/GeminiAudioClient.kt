@@ -29,7 +29,13 @@ data class ParsedNoteResult(
     @SerializedName("hasReminder") val hasReminder: Boolean = false,
     @SerializedName("reminderTask") val reminderTask: String? = null,
     @SerializedName("reminderHour") val reminderHour: Int? = null,
-    @SerializedName("reminderMinute") val reminderMinute: Int? = null
+    @SerializedName("reminderMinute") val reminderMinute: Int? = null,
+    @SerializedName("isCalendarEvent") val isCalendarEvent: Boolean = false,
+    @SerializedName("eventDate") val eventDate: String? = null,
+    @SerializedName("eventTime") val eventTime: String? = null,
+    @SerializedName("eventType") val eventType: String? = null,
+    @SerializedName("eventTitle") val eventTitle: String? = null,
+    @SerializedName("eventDescription") val eventDescription: String? = null
 )
 
 class GeminiAudioClient {
@@ -55,8 +61,10 @@ class GeminiAudioClient {
             return@withContext Result.failure(IllegalStateException("Audio file is empty or missing."))
         }
 
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd (EEEE)", java.util.Locale.US).format(java.util.Date())
         val promptText = """
             You are an elite thinking partner and executive note taker.
+            Today's date is $todayStr.
             Listen carefully to this voice note and break it down cleanly into structured, highly readable sections.
             
             Return JSON with EXACTLY these fields:
@@ -70,6 +78,12 @@ class GeminiAudioClient {
             - "reminderTask": brief title of the task to be reminded about if hasReminder is true, otherwise null.
             - "reminderHour": integer hour 0-23 if a reminder time is specified (e.g. 14 for 2pm, 9 for 9am), otherwise 9.
             - "reminderMinute": integer minute 0-59 if specified, otherwise 0.
+            - "isCalendarEvent": boolean true IF the user asks to save a day/date/event/reminder to calendar (e.g. "save this day in my calendar", "add to calendar", "birthday on...", "meeting next Tuesday"), false otherwise.
+            - "eventDate": string in "YYYY-MM-DD" format resolved relative to today ($todayStr) if isCalendarEvent is true, otherwise null.
+            - "eventTime": string in 24-hour "HH:MM" format if a specific clock time is mentioned, otherwise null.
+            - "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, or meetings needing an 8:00 AM alert. Null if isCalendarEvent is false.
+            - "eventTitle": crisp, clean title for the Google Calendar event if isCalendarEvent is true, otherwise null.
+            - "eventDescription": refined, clear message for the Google Calendar event description if isCalendarEvent is true, otherwise null.
             
             Return ONLY raw valid JSON matching this schema. No markdown wrapping.
         """.trimIndent()

@@ -225,22 +225,16 @@ export async function refineTextWithAI(rawText, userCategory = 'Idea') {
 }
 
 /**
- * Gemini Refinement with Multi-Key Rotation, Real Models & Token Tracking
+ * Shared Refinement Prompt Builder (Includes Today's Date for Calendar Extraction)
  */
-async function refineWithGemini(rawText, userCategory, preferredModel) {
-  let pool = getGeminiKeys();
-  if (pool.length === 0) {
-    throw new Error("No Gemini API keys found. Sign into Google (top-right) to sync your keys from your phone, or add a key in Settings (⚙).");
-  }
+function buildRefinementPrompt(rawText, userCategory) {
+  const now = new Date();
+  const todayIso = now.toISOString().split('T')[0];
+  const dayName = now.toLocaleDateString('en-US', { weekday: 'long' });
 
-  // If all keys in pool are marked exhausted, reset them so user is never permanently blocked
-  if (pool.every(k => k.isExhausted)) {
-    resetExhaustedKeys('gemini');
-    pool = getGeminiKeys();
-  }
-
-  const promptText = `
+  return `
 You are an elite thinking partner and executive note taker.
+Today's date is ${todayIso} (${dayName}).
 Analyze the following written note / thoughts and refine it into structured, highly readable sections.
 
 User suggested category (optional): "${userCategory}"
@@ -256,9 +250,50 @@ Return JSON with EXACTLY these fields:
 - "summary": A crisp 2-3 sentence executive synthesis of what was written.
 - "keyPoints": Array of 2 to 5 clear bullet points breaking down details, items, or reasoning mentioned.
 - "actionItems": Array of concrete checkable next steps or to-do items (can be empty [] only if purely reflective with zero actions).
+- "isCalendarEvent": boolean true IF the user asks to save a day/date/event/reminder to calendar (e.g. "save this day in my calendar", "add to calendar", "remind me on...", "birthday on...", "meeting next Tuesday"), false otherwise.
+- "eventDate": string in "YYYY-MM-DD" format resolved relative to today (${todayIso}) if isCalendarEvent is true, otherwise null.
+- "eventTime": string in 24-hour "HH:MM" format if a specific clock time was mentioned (e.g. "14:30" for 2:30 PM), otherwise null.
+- "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, errands, or meetings that need an 8:00 AM alert. Null if isCalendarEvent is false.
+- "eventTitle": crisp, clean title for the Google Calendar event if isCalendarEvent is true, otherwise null.
+- "eventDescription": refined, clear message for the Google Calendar event description if isCalendarEvent is true, otherwise null.
 
 Return ONLY raw valid JSON matching this schema. No markdown code blocks, no backticks, no extra text.
 `.trim();
+}
+
+function normalizeParsedResult(parsed, rawText, userCategory) {
+  const isCalendarEvent = Boolean(parsed.isCalendarEvent && parsed.eventDate);
+  return {
+    title: parsed.title || "Refined Thought",
+    category: parsed.category || userCategory || "Idea",
+    summary: parsed.summary || rawText,
+    keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
+    actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+    isCalendarEvent: isCalendarEvent,
+    eventDate: isCalendarEvent ? parsed.eventDate : null,
+    eventTime: isCalendarEvent ? (parsed.eventTime || null) : null,
+    eventType: isCalendarEvent ? (parsed.eventType || (parsed.eventTime ? 'timed' : 'early_morning')) : null,
+    eventTitle: isCalendarEvent ? (parsed.eventTitle || parsed.title || 'Important Date') : null,
+    eventDescription: isCalendarEvent ? (parsed.eventDescription || parsed.summary || rawText) : null
+  };
+}
+
+/**
+ * Gemini Refinement with Multi-Key Rotation, Real Models & Token Tracking
+ */
+async function refineWithGemini(rawText, userCategory, preferredModel) {
+  let pool = getGeminiKeys();
+  if (pool.length === 0) {
+    throw new Error("No Gemini API keys found. Sign into Google (top-right) to sync your keys from your phone, or add a key in Settings (⚙).");
+  }
+
+  // If all keys in pool are marked exhausted, reset them so user is never permanently blocked
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
+  }
+
+  const promptText = buildRefinementPrompt(rawText, userCategory);
 
   const requestBody = {
     contents: [{ parts: [{ text: promptText }] }],
@@ -329,13 +364,7 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
           .trim();
 
         const parsed = JSON.parse(cleanedJson);
-        return {
-          title: parsed.title || "Refined Thought",
-          category: parsed.category || userCategory || "Idea",
-          summary: parsed.summary || rawText,
-          keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
-          actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : []
-        };
+        return normalizeParsedResult(parsed, rawText, userCategory);
       } catch (err) {
         lastError = err;
         // If error is not a model not-found error, try next candidate or key
@@ -361,26 +390,7 @@ async function refineWithGroq(rawText, userCategory) {
     pool = getGroqKeys();
   }
 
-  const promptText = `
-You are an elite thinking partner and executive note taker.
-Analyze the following written note / thoughts and refine it into structured, highly readable sections.
-
-User suggested category (optional): "${userCategory}"
-
-Note content:
-"""
-${rawText}
-"""
-
-Return JSON with EXACTLY these fields:
-- "title": A memorable, punchy title (max 5-7 words) that captures the core concept.
-- "category": One vibrant single-word tag (e.g. "Work", "Idea", "Project", "Strategy", "Finance", "Personal", "Creative", "Health").
-- "summary": A crisp 2-3 sentence executive synthesis of what was written.
-- "keyPoints": Array of 2 to 5 clear bullet points breaking down details, items, or reasoning mentioned.
-- "actionItems": Array of concrete checkable next steps or to-do items (can be empty [] only if purely reflective with zero actions).
-
-Return ONLY raw valid JSON matching this schema. No markdown code blocks, no backticks, no extra text.
-`.trim();
+  const promptText = buildRefinementPrompt(rawText, userCategory);
 
   const groqModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
 
@@ -428,13 +438,7 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
 
         const content = data.choices?.[0]?.message?.content || '{}';
         const parsed = JSON.parse(content);
-        return {
-          title: parsed.title || "Refined Thought",
-          category: parsed.category || userCategory || "Idea",
-          summary: parsed.summary || rawText,
-          keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
-          actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : []
-        };
+        return normalizeParsedResult(parsed, rawText, userCategory);
       } catch (err) {
         console.warn(`Groq attempt with key ${entry.label} failed:`, err);
       }

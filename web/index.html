@@ -87,6 +87,11 @@
         <span class="pill-label">Pinned</span>
         <span class="pill-count" id="count-pinned">(0)</span>
       </button>
+      <button class="pill-btn" data-filter="dates">
+        <span class="pill-icon">📅</span>
+        <span class="pill-label">Important Dates</span>
+        <span class="pill-count" id="count-dates">(0)</span>
+      </button>
       <button class="pill-btn" data-category="Idea">#IDEA</button>
       <button class="pill-btn" data-category="Work">#WORK</button>
       <button class="pill-btn" data-category="Strategy">#STRATEGY</button>
@@ -119,6 +124,25 @@
     <main class="notes-grid" id="notes-grid">
       <!-- Injected via app.js matching phone cards -->
     </main>
+
+    <!-- 5B. Dedicated Important Dates & Google Calendar Section -->
+    <section id="important-dates-section" class="important-dates-section" style="display: none;">
+      <div class="dates-section-header">
+        <div>
+          <h2 class="dates-section-title">📅 Important Dates &amp; Google Calendar</h2>
+          <p class="dates-section-subtitle">
+            Say or type <em>"save this day in my calendar"</em> — AI refines your message and schedules timed, early-morning (8 AM), or full-day events automatically.
+          </p>
+        </div>
+        <button class="btn-amber" id="connect-gcal-btn" style="font-size: 11.5px; padding: 8px 14px; white-space: nowrap;">
+          📅 Connect Google Calendar
+        </button>
+      </div>
+
+      <div class="notes-grid" id="important-dates-grid">
+        <!-- Chronological Important Date Cards injected via app.js -->
+      </div>
+    </section>
   </div>
 
   <!-- 6. THE EXACT FLOATING STUDIO DOCK RESTORED (Anchored Bottom Center) -->

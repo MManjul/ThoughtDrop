@@ -252,6 +252,49 @@ fun NoteCard(
                 )
             }
 
+            // 3.5 Calendar Date & Google Calendar Sync Pill
+            if (!note.eventDate.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val timeLabel = when (note.eventType) {
+                    "full_day" -> "All Day"
+                    "timed" -> note.eventTime ?: "09:00"
+                    else -> "8:00 AM (Morning)"
+                }
+                val isSynced = note.calendarSynced
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSynced) Color(0x1F10B981) else Color(0x1FF59E0B),
+                    border = BorderStroke(
+                        0.9.dp,
+                        if (isSynced) Color(0x5510B981) else Color(0x55F59E0B)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onScheduleClick() }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "📅 ${note.eventDate} • $timeLabel",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSynced) Color(0xFF34D399) else Color(0xFFFBBF24)
+                        )
+                        Text(
+                            text = if (isSynced) "✓ Synced" else "Tap to Sync",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSynced) Color(0xFF6EE7B7) else accentColor
+                        )
+                    }
+                }
+            }
+
             // 4. Audio Player Strip (Matching Prototype: Warm Amber Theme)
             if (!note.audioPath.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))

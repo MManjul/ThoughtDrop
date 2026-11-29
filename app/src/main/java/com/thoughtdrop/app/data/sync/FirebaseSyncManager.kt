@@ -149,6 +149,11 @@ class FirebaseSyncManager private constructor() {
                             val summary = data["summary"] as? String ?: ""
                             val transcript = data["transcript"] as? String ?: ""
                             val isPinned = data["isPinned"] as? Boolean ?: false
+                            val eventDate = data["eventDate"] as? String
+                            val eventTime = data["eventTime"] as? String
+                            val eventType = data["eventType"] as? String
+                            val calendarEventId = data["calendarEventId"] as? String
+                            val calendarSynced = data["calendarSynced"] as? Boolean ?: false
 
                             @Suppress("UNCHECKED_CAST")
                             val keyPointsList = data["keyPoints"] as? List<String> ?: emptyList()
@@ -174,7 +179,12 @@ class FirebaseSyncManager private constructor() {
                                     completedActionsJson = completedActionsJson,
                                     transcript = transcript,
                                     isPinned = isPinned,
-                                    createdAt = rawCreatedAt
+                                    createdAt = rawCreatedAt,
+                                    eventDate = eventDate,
+                                    eventTime = eventTime,
+                                    eventType = eventType,
+                                    calendarEventId = calendarEventId,
+                                    calendarSynced = calendarSynced
                                 )
                                 noteDao.insertNote(newNote)
                             } else {
@@ -187,7 +197,12 @@ class FirebaseSyncManager private constructor() {
                                     actionItemsJson = actionItemsJson,
                                     completedActionsJson = completedActionsJson,
                                     transcript = transcript.ifBlank { existingNote.transcript },
-                                    isPinned = isPinned
+                                    isPinned = isPinned,
+                                    eventDate = eventDate ?: existingNote.eventDate,
+                                    eventTime = eventTime ?: existingNote.eventTime,
+                                    eventType = eventType ?: existingNote.eventType,
+                                    calendarEventId = calendarEventId ?: existingNote.calendarEventId,
+                                    calendarSynced = calendarSynced || existingNote.calendarSynced
                                 )
                                 noteDao.updateNote(updated)
                             }
@@ -341,7 +356,12 @@ class FirebaseSyncManager private constructor() {
                 "transcript" to note.transcript,
                 "isPinned" to note.isPinned,
                 "createdAt" to note.createdAt,
-                "updatedAt" to System.currentTimeMillis()
+                "updatedAt" to System.currentTimeMillis(),
+                "eventDate" to note.eventDate,
+                "eventTime" to note.eventTime,
+                "eventType" to note.eventType,
+                "calendarEventId" to note.calendarEventId,
+                "calendarSynced" to note.calendarSynced
             )
 
             docRef.set(data, SetOptions.merge()).await()

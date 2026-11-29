@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -62,7 +63,7 @@ import com.thoughtdrop.app.ui.viewmodel.UiProcessingState
 import java.io.File
 
 private enum class SmartFilter {
-    ALL, AUDIO_ONLY, TASKS_ONLY, PINNED_ONLY, INSIGHTS_ONLY
+    ALL, AUDIO_ONLY, TASKS_ONLY, PINNED_ONLY, DATES_ONLY, INSIGHTS_ONLY
 }
 
 /**
@@ -189,6 +190,7 @@ fun HomeScreen(
             SmartFilter.AUDIO_ONLY -> notes.filter { !it.audioPath.isNullOrBlank() }
             SmartFilter.TASKS_ONLY -> notes.filter { it.getActionItems().isNotEmpty() }
             SmartFilter.PINNED_ONLY -> notes.filter { it.isPinned }
+            SmartFilter.DATES_ONLY -> notes.filter { !it.eventDate.isNullOrBlank() }.sortedBy { it.eventDate }
             SmartFilter.INSIGHTS_ONLY -> notes.filter { it.getKeyPoints().isNotEmpty() }
         }
         val catFiltered = if (selectedCategory != null) {
@@ -209,6 +211,7 @@ fun HomeScreen(
     val audioCount = remember(notes) { notes.count { !it.audioPath.isNullOrBlank() } }
     val tasksCount = remember(notes) { notes.count { it.getActionItems().isNotEmpty() } }
     val pinnedCount = remember(notes) { notes.count { it.isPinned } }
+    val datesCount = remember(notes) { notes.count { !it.eventDate.isNullOrBlank() } }
 
     val startRecordingAction = {
         if (!hasRecordPermission) {
@@ -556,6 +559,19 @@ fun HomeScreen(
                             }
                         )
 
+                        // Important Dates (Dedicated Calendar Section)
+                        FilterCapsule(
+                            icon = Icons.Outlined.CalendarToday,
+                            label = "Dates",
+                            count = datesCount,
+                            isSelected = activeSmartFilter == SmartFilter.DATES_ONLY,
+                            accentColor = accentAmber,
+                            onClick = {
+                                activeSmartFilter = if (activeSmartFilter == SmartFilter.DATES_ONLY) SmartFilter.ALL else SmartFilter.DATES_ONLY
+                                viewModel.selectCategory(null)
+                            }
+                        )
+
                         // Custom tags
                         categories.forEach { cat ->
                             FilterCapsule(
@@ -693,6 +709,34 @@ fun HomeScreen(
                     }
                 }
 
+                // Dedicated Important Dates Section Header
+                if (activeSmartFilter == SmartFilter.DATES_ONLY) {
+                    item(key = "important_dates_header") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = Color(0x1F10B981),
+                            border = BorderStroke(1.dp, Color(0x4D10B981)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = "📅 Important Dates & Google Calendar",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = TextPrimary
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Say \"save this day in my calendar\" — AI refines your message and schedules timed, early-morning (8 AM), or full-day events automatically.",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFFD1D5DB),
+                                    lineHeight = 16.sp
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 5. Notes Feed (Recent Notes)
                 if (filteredNotes.isEmpty()) {
                     item(key = "empty_state") {
@@ -751,7 +795,13 @@ fun HomeScreen(
                             onTogglePin = { viewModel.togglePin(note) },
                             onDelete = { noteToDelete = note },
                             onToggleActionItem = { item -> viewModel.toggleActionItem(note, item) },
-                            onScheduleClick = { noteToSchedule = note },
+                            onScheduleClick = {
+                                if (!note.eventDate.isNullOrBlank()) {
+                                    viewModel.syncNoteToCalendar(note)
+                                } else {
+                                    noteToSchedule = note
+                                }
+                            },
                             onImageClick = { imgPath -> feedPreviewImage = imgPath },
                             accentColor = accentAmber
                         )

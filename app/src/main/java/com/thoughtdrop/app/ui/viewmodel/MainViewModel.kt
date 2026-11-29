@@ -56,6 +56,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val geminiClient = GeminiAudioClient()
     private val groqClient = com.thoughtdrop.app.data.ai.GroqApiClient()
     val syncManager = FirebaseSyncManager.getInstance()
+    val calendarManager = com.thoughtdrop.app.data.calendar.CalendarManager(application)
 
     init {
         viewModelScope.launch {
@@ -206,11 +207,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         timestamp = now,
                         label = "Original Voice Memo"
                     )
+                    val isCal = parsed.isCalendarEvent && !parsed.eventDate.isNullOrBlank()
                     val note = NoteEntity(
                         id = now,
-                        title = parsed.title.ifBlank { "Voice Note" },
+                        title = if (isCal && !parsed.eventTitle.isNullOrBlank()) parsed.eventTitle else parsed.title.ifBlank { "Voice Note" },
                         category = parsed.category.ifBlank { "Idea" },
-                        summary = parsed.summary,
+                        summary = if (isCal && !parsed.eventDescription.isNullOrBlank()) parsed.eventDescription else parsed.summary,
                         keyPointsJson = Gson().toJson(parsed.keyPoints),
                         actionItemsJson = Gson().toJson(parsed.actionItems),
                         completedActionsJson = "[]",
@@ -218,11 +220,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         audioPath = audioFile.absolutePath,
                         audioListJson = Gson().toJson(listOf(initialRecord)),
                         durationSeconds = duration,
-                        createdAt = now
+                        createdAt = now,
+                        eventDate = if (isCal) parsed.eventDate else null,
+                        eventTime = if (isCal) parsed.eventTime else null,
+                        eventType = if (isCal) (parsed.eventType ?: if (!parsed.eventTime.isNullOrBlank()) "timed" else "early_morning") else null
                     )
                     val newId = noteDao.insertNote(note)
                     val finalId = if (newId > 0) newId else now
-                    syncManager.pushNoteToCloud(note.copy(id = finalId))
+                    val savedNote = note.copy(id = finalId)
+                    syncManager.pushNoteToCloud(savedNote)
+
+                    // Automatic Google Calendar Background Sync
+                    if (isCal) {
+                        viewModelScope.launch {
+                            val calRes = calendarManager.syncNoteToGoogleCalendar(savedNote)
+                            if (calRes.synced) {
+                                val syncedNote = savedNote.copy(
+                                    calendarSynced = true,
+                                    calendarEventId = calRes.calendarEventId
+                                )
+                                noteDao.updateNote(syncedNote)
+                                syncManager.pushNoteToCloud(syncedNote)
+                            }
+                        }
+                    }
 
                     // Voice Command Handler: Automatically set phone reminder without manual UI interaction
                     if (parsed.hasReminder) {
@@ -625,6 +646,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resumeAudio() {
         audioPlayer.resume()
+    }
+
+    fun syncNoteToCalendar(note: NoteEntity) {
+        viewModelScope.launch {
+            val res = calendarManager.syncNoteToGoogleCalendar(note)
+            if (res.synced) {
+                val updated = note.copy(calendarSynced = true, calendarEventId = res.calendarEventId)
+                noteDao.updateNote(updated)
+                syncManager.pushNoteToCloud(updated)
+            } else {
+                // Open Google Calendar Intent fallback so user can always save in 1 tap
+                calendarManager.openCalendarFallbackIntent(note)
+            }
+        }
     }
 
     override fun onCleared() {
