@@ -1,5 +1,6 @@
 /**
  * ThoughtDrop Web Studio - Main Application Controller
+ * High-fidelity Phone UI Parity (Base #070A08, Living Caustics Emerald/Amber, Floating Studio Dock)
  */
 
 import { initAuth, loginWithGoogle, logout, getCurrentUser, onUserChanged } from './auth.js';
@@ -8,14 +9,20 @@ import { refineTextWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSele
 import { exportNotePdf } from './pdf.js';
 
 let allNotes = [];
+let activeSmartFilter = 'all'; // 'all', 'voice', 'tasks', 'pinned'
 let selectedCategory = 'all';
 let searchQuery = '';
 let currentEditingNote = null;
 let currentSharingNote = null;
+let recognition = null;
+let isRecording = false;
+let attachedImageBase64 = null;
 
-// Initialize on DOM Ready or immediately if DOM is already ready
+// Initialize on DOM Ready
 function initApp() {
   setupEventListeners();
+  setupSpeechRecognition();
+  setupCameraUpload();
   initAuth();
 
   onUserChanged((user) => {
@@ -26,7 +33,6 @@ function initApp() {
   onNotesChanged((notes) => {
     allNotes = notes;
     renderNotesGrid();
-    // If modal is open, refresh its view
     if (currentEditingNote) {
       const refreshed = allNotes.find(n => n.id === currentEditingNote.id);
       if (refreshed) {
@@ -44,14 +50,29 @@ if (document.readyState === 'loading') {
 }
 
 function setupEventListeners() {
-  // Global Escape Key Listener - Returns to main page
+  // Global Escape Key Listener
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || e.key === 'Esc') {
       closeAllModals();
     }
   });
 
-  // Auth button
+  // Top Avatar Button -> Opens Settings & Account
+  document.getElementById('auth-avatar-btn')?.addEventListener('click', () => {
+    openSettingsModal();
+  });
+
+  // Top Sync Pill -> Opens Settings & Account
+  document.getElementById('sync-status-pill')?.addEventListener('click', () => {
+    openSettingsModal();
+  });
+
+  // Filter Tune Button -> Opens Settings
+  document.getElementById('filter-tune-btn')?.addEventListener('click', () => {
+    openSettingsModal();
+  });
+
+  // Google Sign-in button inside settings modal
   document.getElementById('auth-btn')?.addEventListener('click', async () => {
     const user = getCurrentUser();
     if (user && user.isCloud) {
@@ -63,10 +84,7 @@ function setupEventListeners() {
         await loginWithGoogle();
       } catch (err) {
         if (err.code === 'auth/unauthorized-domain') {
-          alert(`Google Sign-In Notice:
-Domain "${window.location.hostname}" is not yet authorized in your Firebase Project.
-Please go to:
-Firebase Console -> Authentication -> Settings -> Authorized Domains -> click "Add domain" and enter "${window.location.hostname}".`);
+          alert(`Google Sign-In Notice:\nDomain "${window.location.hostname}" is not yet authorized in your Firebase Project.\nPlease add it in Firebase Console -> Authentication -> Authorized Domains.`);
         } else {
           alert("Google Sign-in failed: " + err.message);
         }
@@ -74,151 +92,228 @@ Firebase Console -> Authentication -> Settings -> Authorized Domains -> click "A
     }
   });
 
-  // Dedicated Logout buttons
-  const handleSignOutAction = async () => {
+  // Logout button
+  document.getElementById('logout-btn')?.addEventListener('click', async () => {
     if (confirm("Are you sure you want to sign out of Google?")) {
       await logout();
     }
-  };
-  document.getElementById('logout-btn')?.addEventListener('click', handleSignOutAction);
-  document.getElementById('modal-logout-btn')?.addEventListener('click', handleSignOutAction);
+  });
 
   // Settings Modal triggers
-  document.getElementById('settings-btn')?.addEventListener('click', openSettingsModal);
   document.getElementById('close-settings-btn')?.addEventListener('click', closeSettingsModal);
   document.getElementById('save-settings-btn')?.addEventListener('click', saveSettings);
   document.getElementById('add-gemini-key-btn')?.addEventListener('click', () => window.addGeminiKeyFromInput?.());
   document.getElementById('add-groq-key-btn')?.addEventListener('click', () => window.addGroqKeyFromInput?.());
 
-  // Quick Capture "Refine with AI"
-  document.getElementById('refine-btn')?.addEventListener('click', handleRefineNote);
-
-  // Quick Capture "Save Raw"
-  document.getElementById('save-raw-btn')?.addEventListener('click', handleSaveRawNote);
-
-  // Search
+  // Search Capsule Input
   document.getElementById('search-input')?.addEventListener('input', (e) => {
     searchQuery = e.target.value.toLowerCase().trim();
     renderNotesGrid();
   });
 
-  // Category filter chips
-  document.querySelectorAll('.filter-chip').forEach(chip => {
-    chip.addEventListener('click', () => {
-      document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
-      chip.classList.add('active');
-      selectedCategory = chip.dataset.category || 'all';
-      renderNotesGrid();
-    });
+  // Filter Pills (All, Voice, Tasks, Pinned, and Tags)
+  document.getElementById('filter-pills-row')?.addEventListener('click', (e) => {
+    const pill = e.target.closest('.pill-btn');
+    if (!pill) return;
+
+    document.querySelectorAll('.pill-btn').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+
+    const filter = pill.dataset.filter;
+    const cat = pill.dataset.category;
+
+    if (filter) {
+      activeSmartFilter = filter;
+      selectedCategory = 'all';
+    } else if (cat) {
+      activeSmartFilter = 'category';
+      selectedCategory = cat;
+    }
+
+    renderNotesGrid();
   });
 
-  // Note Detail Modal: Close
-  document.getElementById('close-detail-btn')?.addEventListener('click', closeDetailModal);
+  // Hero Synthesizer Card Buttons
+  document.getElementById('tap-orb-btn')?.addEventListener('click', () => {
+    startRecordingOrCapture();
+  });
+  document.getElementById('orb-trigger-zone')?.addEventListener('click', () => {
+    startRecordingOrCapture();
+  });
 
-  // Note Detail Modal: Export PDF
+  // Floating Studio Dock Buttons
+  document.getElementById('dock-mic-btn')?.addEventListener('click', () => {
+    startRecordingOrCapture();
+  });
+  document.getElementById('dock-compose-btn')?.addEventListener('click', () => {
+    openCaptureModal("Write Quick Thought");
+  });
+
+  // Quick Capture Modal Actions
+  document.getElementById('close-capture-btn')?.addEventListener('click', closeCaptureModal);
+  document.getElementById('refine-btn')?.addEventListener('click', handleRefineNote);
+  document.getElementById('save-raw-btn')?.addEventListener('click', handleSaveRawNote);
+  document.getElementById('stop-recording-btn')?.addEventListener('click', stopRecording);
+
+  // Note Detail Modal Actions
+  document.getElementById('close-detail-btn')?.addEventListener('click', closeDetailModal);
   document.getElementById('detail-pdf-btn')?.addEventListener('click', () => {
     if (currentEditingNote) exportNotePdf(currentEditingNote);
   });
-
-  // Note Detail Modal: Share
+  document.getElementById('detail-delete-btn')?.addEventListener('click', handleDeleteCurrentNote);
   document.getElementById('detail-share-btn')?.addEventListener('click', () => {
     if (currentEditingNote) openShareModal(currentEditingNote);
   });
-
-  // Note Detail Modal: Delete
-  document.getElementById('detail-delete-btn')?.addEventListener('click', () => {
-    if (!currentEditingNote) return;
-    if (confirm("Delete this note permanently from all devices?")) {
-      const idToDelete = currentEditingNote.id;
-      closeDetailModal();
-      deleteNote(idToDelete, getCurrentUser());
-    }
-  });
-
-  // Note Detail Modal: Switch to Content Edit Mode
-  document.getElementById('open-edit-mode-btn')?.addEventListener('click', () => {
-    switchDetailMode('edit');
-  });
-
-  // Note Detail Modal: Cancel Edit
-  document.getElementById('detail-cancel-edit-btn')?.addEventListener('click', () => {
-    switchDetailMode('view');
-  });
-
-  // Note Detail Modal: Refine Content with AI
+  document.getElementById('open-edit-mode-btn')?.addEventListener('click', () => switchDetailMode('edit'));
+  document.getElementById('detail-cancel-edit-btn')?.addEventListener('click', () => switchDetailMode('view'));
   document.getElementById('detail-refine-btn')?.addEventListener('click', handleRefineInModal);
-
-  // Note Detail Modal: Save Raw Content Without AI
   document.getElementById('detail-save-raw-btn')?.addEventListener('click', handleSaveRawInModal);
 
-  // Share Modal triggers
+  // Share Modal Actions
   document.getElementById('close-share-btn')?.addEventListener('click', closeShareModal);
   document.getElementById('copy-link-btn')?.addEventListener('click', handleCopyShareLink);
-  document.getElementById('share-copy-text-btn')?.addEventListener('click', handleCopyFullNoteText);
+  document.getElementById('share-copy-text-btn')?.addEventListener('click', handleCopyFullText);
   document.getElementById('share-whatsapp-btn')?.addEventListener('click', handleShareWhatsApp);
   document.getElementById('share-email-btn')?.addEventListener('click', handleShareEmail);
   document.getElementById('share-twitter-btn')?.addEventListener('click', handleShareTwitter);
+}
 
-  // Close modals when clicking backdrop
-  document.querySelectorAll('.modal-overlay').forEach(overlay => {
-    overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) {
-        closeAllModals();
+// Speech Recognition Engine
+function setupSpeechRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) return null;
+
+  try {
+    recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+
+    recognition.onresult = (event) => {
+      let transcript = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        transcript += event.results[i][0].transcript;
       }
-    });
+      const textarea = document.getElementById('capture-textarea');
+      if (textarea && transcript) {
+        textarea.value = transcript;
+      }
+    };
+
+    recognition.onerror = () => {
+      stopRecording();
+    };
+
+    recognition.onend = () => {
+      stopRecording();
+    };
+  } catch (_) {
+    recognition = null;
+  }
+}
+
+function startRecordingOrCapture() {
+  openCaptureModal("Record Voice Thought");
+  const micBtn = document.getElementById('dock-mic-btn');
+  const banner = document.getElementById('recording-active-banner');
+
+  if (recognition) {
+    try {
+      recognition.start();
+      isRecording = true;
+      if (micBtn) micBtn.classList.add('recording');
+      if (banner) banner.style.display = 'flex';
+    } catch (_) {
+      isRecording = false;
+    }
+  } else {
+    document.getElementById('capture-textarea')?.focus();
+  }
+}
+
+function stopRecording() {
+  isRecording = false;
+  if (recognition) {
+    try { recognition.stop(); } catch(_) {}
+  }
+  const micBtn = document.getElementById('dock-mic-btn');
+  const banner = document.getElementById('recording-active-banner');
+  if (micBtn) micBtn.classList.remove('recording');
+  if (banner) banner.style.display = 'none';
+}
+
+// Camera / Image Upload for Multimodal OCR
+function setupCameraUpload() {
+  const fileInput = document.getElementById('camera-file-input');
+  const cameraBtn = document.getElementById('dock-camera-btn');
+  const previewContainer = document.getElementById('capture-image-preview-container');
+  const previewImg = document.getElementById('capture-image-preview');
+  const removeBtn = document.getElementById('remove-capture-image-btn');
+
+  cameraBtn?.addEventListener('click', () => {
+    fileInput?.click();
+  });
+
+  fileInput?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      attachedImageBase64 = event.target.result;
+      if (previewImg) previewImg.src = attachedImageBase64;
+      if (previewContainer) previewContainer.style.display = 'block';
+      openCaptureModal("Snap Photo Note");
+      const textarea = document.getElementById('capture-textarea');
+      if (textarea && !textarea.value.trim()) {
+        textarea.value = "Photo Note: Extract key insights and actionable takeaways.";
+      }
+    };
+    reader.readAsDataURL(file);
+  });
+
+  removeBtn?.addEventListener('click', () => {
+    attachedImageBase64 = null;
+    if (previewContainer) previewContainer.style.display = 'none';
+    if (fileInput) fileInput.value = '';
   });
 }
 
-function closeAllModals() {
-  closeDetailModal();
-  closeShareModal();
-  closeSettingsModal();
-}
-
+// UI State & Auth Sync
 function updateAuthUI(user) {
-  const authPill = document.getElementById('auth-pill-content');
+  const syncPill = document.getElementById('sync-status-pill');
+  const syncText = document.getElementById('sync-status-text');
+  const avatarEl = document.getElementById('avatar-initial');
+  const authBtn = document.getElementById('auth-btn');
   const logoutBtn = document.getElementById('logout-btn');
-  const modalLogoutBtn = document.getElementById('modal-logout-btn');
-  const cloudStatusText = document.getElementById('settings-cloud-status-text');
-  const cloudStatusDot = document.getElementById('cloud-status-dot');
-  const syncBadge = document.getElementById('capture-sync-badge');
-  const syncText = document.getElementById('capture-sync-text');
-  if (!authPill) return;
+  const cloudText = document.getElementById('settings-cloud-status-text');
+  const userEmail = document.getElementById('settings-user-email');
+  const dot = document.getElementById('cloud-status-dot');
 
   if (user && user.isCloud) {
-    authPill.innerHTML = `
-      <img src="${user.photoURL}" class="avatar" alt="User">
-      <span style="font-weight: 600;">${escapeHtml(user.displayName)}</span>
-      <span style="font-size: 11px; opacity: 0.6;">(Google)</span>
-    `;
-    if (logoutBtn) logoutBtn.style.display = 'inline-flex';
-    if (modalLogoutBtn) modalLogoutBtn.style.display = 'inline-block';
-    if (cloudStatusText) cloudStatusText.innerText = `Cloud Sync Connected (${user.email || user.displayName})`;
-    if (cloudStatusDot) cloudStatusDot.style.background = '#10b981';
-
-    if (syncBadge && syncText) {
-      syncBadge.style.background = 'rgba(16, 185, 129, 0.12)';
-      syncBadge.style.borderColor = 'rgba(16, 185, 129, 0.35)';
-      syncBadge.style.color = '#10b981';
-      if (syncBadge.firstElementChild) syncBadge.firstElementChild.style.background = '#10b981';
-      syncText.innerHTML = `☁️ Cloud Synced with Android (${escapeHtml(user.email || user.displayName)})`;
+    if (syncPill) syncPill.classList.add('synced');
+    if (syncText) syncText.textContent = "Cloud Synced";
+    if (avatarEl) {
+      const initial = (user.displayName || user.email || 'M').trim().charAt(0).toUpperCase();
+      avatarEl.textContent = initial;
     }
+    if (authBtn) authBtn.style.display = 'none';
+    if (logoutBtn) logoutBtn.style.display = 'inline-block';
+    if (cloudText) cloudText.textContent = "Cloud Synced with Android";
+    if (userEmail) userEmail.textContent = user.email || user.displayName;
+    if (dot) dot.style.background = '#10b981';
   } else {
-    authPill.innerHTML = `
-      <span style="color: var(--accent-crimson); font-weight: 700;">✦ Sign in with Google</span>
-    `;
-    if (logoutBtn) logoutBtn.style.display = 'none';
-    if (modalLogoutBtn) modalLogoutBtn.style.display = 'none';
-    if (cloudStatusText) cloudStatusText.innerText = 'Not Signed In (Click "Sign in with Google" to sync with phone)';
-    if (cloudStatusDot) cloudStatusDot.style.background = '#f59e0b';
-
-    if (syncBadge && syncText) {
-      syncBadge.style.background = 'rgba(245, 158, 11, 0.12)';
-      syncBadge.style.borderColor = 'rgba(245, 158, 11, 0.35)';
-      syncBadge.style.color = '#f59e0b';
-      if (syncBadge.firstElementChild) syncBadge.firstElementChild.style.background = '#f59e0b';
-      syncText.innerHTML = `Local Mode (Offline) — <span style="text-decoration: underline; cursor: pointer;" onclick="document.getElementById('auth-btn').click()">Sign in with Google</span> to sync live with phone`;
+    if (syncPill) syncPill.classList.remove('synced');
+    if (syncText) syncText.textContent = "Offline • Tap to Sync";
+    if (avatarEl) avatarEl.textContent = 'M';
+    if (authBtn) {
+      authBtn.style.display = 'inline-block';
+      authBtn.textContent = 'Sign in with Google';
     }
+    if (logoutBtn) logoutBtn.style.display = 'none';
+    if (cloudText) cloudText.textContent = "Local Mode (Offline)";
+    if (userEmail) userEmail.textContent = "Click 'Sign in with Google' to sync live with phone";
+    if (dot) dot.style.background = '#f59e0b';
   }
 }
 
@@ -228,21 +323,24 @@ async function handleRefineNote() {
   const categorySelect = document.getElementById('capture-category');
   const refineBtn = document.getElementById('refine-btn');
 
-  const text = textarea.value.trim();
-  if (!text) {
-    alert("Please write or paste some notes before refining.");
+  const text = textarea?.value.trim();
+  if (!text && !attachedImageBase64) {
+    alert("Please speak or write something to refine.");
     return;
   }
 
+  stopRecording();
+
   const origBtnText = refineBtn.innerHTML;
   refineBtn.disabled = true;
-  refineBtn.innerHTML = `<span class="spinner"></span> Refining with Gemini...`;
+  refineBtn.innerHTML = `Refining with Gemini...`;
 
   try {
-    const refined = await refineTextWithAI(text, categorySelect.value);
+    const refined = await refineTextWithAI(text || "Photo Note", categorySelect?.value || 'Idea');
     const newNote = {
       ...refined,
-      transcript: text,
+      transcript: text || '',
+      imageBase64: attachedImageBase64 || null,
       createdAt: Date.now()
     };
 
@@ -250,14 +348,20 @@ async function handleRefineNote() {
     await saveNote(newNote, user);
 
     textarea.value = '';
-    refineBtn.innerHTML = `✓ Refined &amp; Saved!`;
+    attachedImageBase64 = null;
+    const previewContainer = document.getElementById('capture-image-preview-container');
+    if (previewContainer) previewContainer.style.display = 'none';
+
+    refineBtn.innerHTML = `✓ Saved!`;
     setTimeout(() => {
       refineBtn.disabled = false;
       refineBtn.innerHTML = origBtnText;
-    }, 1500);
+      closeCaptureModal();
+    }, 700);
   } catch (err) {
     if (err.message && err.message.includes("No Gemini API keys found")) {
       if (confirm(err.message + "\n\nWould you like to open Settings now to add your Gemini API key?")) {
+        closeCaptureModal();
         openSettingsModal();
       }
     } else {
@@ -272,64 +376,90 @@ async function handleRefineNote() {
 async function handleSaveRawNote() {
   const textarea = document.getElementById('capture-textarea');
   const categorySelect = document.getElementById('capture-category');
+  const text = textarea?.value.trim();
+  if (!text && !attachedImageBase64) return;
 
-  const text = textarea.value.trim();
-  if (!text) return;
+  stopRecording();
 
-  const lines = text.split('\n').filter(l => l.trim().length > 0);
-  const title = lines[0].slice(0, 40) || "Quick Thought";
+  const lines = text ? text.split('\n').filter(l => l.trim().length > 0) : [];
+  const title = lines[0]?.slice(0, 45) || (attachedImageBase64 ? "Photo Note" : "Quick Thought");
 
   const newNote = {
     title: title,
-    category: categorySelect.value || "Idea",
-    summary: text,
+    category: categorySelect?.value || "Idea",
+    summary: text || "Photo note captured",
     keyPoints: lines.slice(1, 5),
     actionItems: [],
-    transcript: text,
+    transcript: text || '',
+    imageBase64: attachedImageBase64 || null,
     createdAt: Date.now()
   };
 
   const user = getCurrentUser();
   await saveNote(newNote, user);
-  textarea.value = '';
+
+  if (textarea) textarea.value = '';
+  attachedImageBase64 = null;
+  const previewContainer = document.getElementById('capture-image-preview-container');
+  if (previewContainer) previewContainer.style.display = 'none';
+  closeCaptureModal();
 }
 
-// Render Notes Grid
+// Render Notes Grid (Exact Phone Layout Match)
 function renderNotesGrid() {
   const grid = document.getElementById('notes-grid');
-  const countEl = document.getElementById('notes-count');
   if (!grid) return;
 
+  // Counts for pills
+  const audioCount = allNotes.filter(n => (n.audioPath || n.audioDuration || n.hasAudio)).length;
+  const tasksCount = allNotes.filter(n => Array.isArray(n.actionItems) && n.actionItems.length > 0).length;
+  const pinnedCount = allNotes.filter(n => n.isPinned).length;
+
+  const countAll = document.getElementById('count-all');
+  const countVoice = document.getElementById('count-voice');
+  const countTasks = document.getElementById('count-tasks');
+  const countPinned = document.getElementById('count-pinned');
+
+  if (countAll) countAll.textContent = `(${allNotes.length})`;
+  if (countVoice) countVoice.textContent = `(${audioCount})`;
+  if (countTasks) countTasks.textContent = `(${tasksCount})`;
+  if (countPinned) countPinned.textContent = `(${pinnedCount})`;
+
+  // Filter notes
   let filtered = allNotes.filter(note => {
-    // Category match
-    if (selectedCategory !== 'all' && (note.category || '').toLowerCase() !== selectedCategory.toLowerCase()) {
-      return false;
+    if (activeSmartFilter === 'voice') {
+      if (!note.audioPath && !note.audioDuration && !note.hasAudio) return false;
+    } else if (activeSmartFilter === 'tasks') {
+      if (!Array.isArray(note.actionItems) || note.actionItems.length === 0) return false;
+    } else if (activeSmartFilter === 'pinned') {
+      if (!note.isPinned) return false;
+    } else if (activeSmartFilter === 'category' && selectedCategory !== 'all') {
+      if ((note.category || '').toLowerCase() !== selectedCategory.toLowerCase()) return false;
     }
-    // Search match
+
     if (searchQuery) {
       const matchTitle = (note.title || '').toLowerCase().includes(searchQuery);
       const matchSummary = (note.summary || '').toLowerCase().includes(searchQuery);
       const matchPoints = (note.keyPoints || []).some(p => p.toLowerCase().includes(searchQuery));
-      return matchTitle || matchSummary || matchPoints;
+      const matchActions = (note.actionItems || []).some(a => a.toLowerCase().includes(searchQuery));
+      return matchTitle || matchSummary || matchPoints || matchActions;
     }
     return true;
   });
 
-  // Sort: pinned first, then newest
+  // Sort: Pinned first, then newest
   filtered.sort((a, b) => {
     if (a.isPinned && !b.isPinned) return -1;
     if (!a.isPinned && b.isPinned) return 1;
     return (b.createdAt || 0) - (a.createdAt || 0);
   });
 
-  if (countEl) countEl.innerText = `${filtered.length} notes`;
-
   if (filtered.length === 0) {
     grid.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">✦</div>
-        <p style="font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 6px;">No notes found</p>
-        <p style="font-size: 13px;">Type your thoughts in the box above or refine an idea with Gemini.</p>
+        <p style="font-size: 15px; font-weight: 700; color: #fff; margin-bottom: 4px;">No notes found</p>
+        <p style="font-size: 12.5px; color: var(--text-muted);">Tap the glowing amber mic orb below to record your first thought.</p>
       </div>
     `;
     return;
@@ -341,50 +471,78 @@ function renderNotesGrid() {
       day: 'numeric'
     });
 
-    const keyPoints = Array.isArray(note.keyPoints) ? note.keyPoints.slice(0, 2) : [];
-    const pointsPreview = keyPoints.map(p => `
-      <li><span class="dot">•</span><span>${escapeHtml(p)}</span></li>
-    `).join('');
-
-    const actionItems = Array.isArray(note.actionItems) ? note.actionItems.slice(0, 2) : [];
+    const hasAudio = Boolean(note.audioPath || note.audioDuration || note.hasAudio);
+    const audioSec = note.audioDuration || 71;
+    const actionItems = Array.isArray(note.actionItems) ? note.actionItems : [];
     const completedList = Array.isArray(note.completedActions) ? note.completedActions : [];
-    const tasksPreview = actionItems.map((task, idx) => {
-      const isDone = completedList.includes(task);
-      return `
-        <div class="card-task-row ${isDone ? 'completed' : ''}" data-action="toggle-task" data-note-id="${note.id}" data-task-idx="${idx}">
-          <div class="task-checkbox">${isDone ? '✓' : ''}</div>
-          <span class="task-text">${escapeHtml(task)}</span>
-        </div>
-      `;
-    }).join('');
+    const doneCount = completedList.length;
+    const totalTasks = actionItems.length;
 
     return `
       <div class="note-card" data-id="${note.id}">
         <div class="note-card-header">
-          <span class="category-badge">${escapeHtml(note.category || 'Idea')}</span>
-          <span class="note-date">${dateFormatted}</span>
+          <div class="note-card-meta-left">
+            <span class="category-badge">#${escapeHtml((note.category || 'IDEA').toUpperCase())}</span>
+            ${note.isPinned ? `<span class="pinned-badge">★ PINNED</span>` : ''}
+            <span class="note-date">${dateFormatted}</span>
+          </div>
+          <div class="note-card-meta-right">
+            <button class="icon-btn-round ${note.isPinned ? 'pin-active' : ''}" title="Pin Note" data-action="pin" data-id="${note.id}">★</button>
+            <button class="icon-btn-round" title="Delete Note" data-action="delete" data-id="${note.id}">🗑️</button>
+          </div>
         </div>
 
         <h3 class="note-card-title">${escapeHtml(note.title || 'Untitled Thought')}</h3>
-        <p class="note-card-summary">${escapeHtml(note.summary || '')}</p>
+        <p class="note-card-summary">${escapeHtml(note.summary || note.transcript || '')}</p>
 
-        ${pointsPreview ? `<ul class="note-bullets-preview">${pointsPreview}</ul>` : ''}
-        ${tasksPreview ? `<div class="card-tasks-container" style="margin-bottom: 14px; display: flex; flex-direction: column; gap: 4px;">${tasksPreview}</div>` : ''}
-
-        <div class="note-card-footer">
-          <span style="font-size: 11px; color: var(--text-muted);">✦ ThoughtDrop</span>
-          <div class="card-actions">
-            <button class="icon-btn" title="Share" data-action="share" data-id="${note.id}">🔗</button>
-            <button class="icon-btn pdf-btn" title="Export PDF" data-action="pdf" data-id="${note.id}">🖨️</button>
-            <button class="icon-btn ${note.isPinned ? 'pin-active' : ''}" title="Pin Note" data-action="pin" data-id="${note.id}">📌</button>
-            <button class="icon-btn" title="Delete Note" data-action="delete" data-id="${note.id}">🗑️</button>
+        ${hasAudio ? `
+          <div class="audio-player-capsule">
+            <div class="audio-play-circle">▶</div>
+            <div class="audio-waveform-bars">
+              <span style="height: 6px;"></span>
+              <span style="height: 12px;"></span>
+              <span style="height: 16px;"></span>
+              <span style="height: 10px;"></span>
+              <span style="height: 14px;"></span>
+              <span style="height: 18px;"></span>
+              <span style="height: 12px;"></span>
+              <span style="height: 8px;"></span>
+              <span style="height: 15px;"></span>
+              <span style="height: 11px;"></span>
+              <span style="height: 7px;"></span>
+            </div>
+            <span class="audio-duration">${audioSec}s</span>
           </div>
-        </div>
+        ` : ''}
+
+        ${totalTasks > 0 ? `
+          <div class="card-actions-header">
+            <span class="card-actions-label">ACTIONS</span>
+            <span class="card-actions-count">${doneCount}/${totalTasks} DONE</span>
+          </div>
+          <div class="card-tasks-list">
+            ${actionItems.slice(0, 3).map((task, idx) => {
+              const isDone = completedList.includes(task);
+              return `
+                <div class="card-task-row ${isDone ? 'completed' : ''}" data-action="toggle-task" data-note-id="${note.id}" data-task-idx="${idx}">
+                  <div class="task-checkbox-circle">${isDone ? '✓' : ''}</div>
+                  <span class="task-text">${escapeHtml(task)}</span>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        ${note.imageUri || note.imageBase64 ? `
+          <div style="margin-top: 8px;">
+            <img src="${note.imageUri || note.imageBase64}" style="width: 100%; max-height: 180px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border-glass);" alt="Attachment">
+          </div>
+        ` : ''}
       </div>
     `;
   }).join('');
 
-  // Attach card click handlers
+  // Card click handlers
   grid.querySelectorAll('.note-card').forEach(card => {
     card.addEventListener('click', (e) => {
       const action = e.target.closest('[data-action]')?.dataset.action;
@@ -399,163 +557,191 @@ function renderNotesGrid() {
           const taskIdx = parseInt(taskRow.dataset.taskIdx, 10);
           toggleTaskCompletion(noteId, taskIdx);
         }
-      } else if (action === 'pdf') {
-        e.stopPropagation();
-        exportNotePdf(note);
-      } else if (action === 'share') {
-        e.stopPropagation();
-        openShareModal(note);
-      } else if (action === 'pin') {
+        return;
+      }
+
+      if (action === 'pin') {
         e.stopPropagation();
         togglePinNote(noteId, getCurrentUser());
-      } else if (action === 'delete') {
+        return;
+      }
+
+      if (action === 'delete') {
         e.stopPropagation();
-        if (confirm("Delete this note permanently?")) {
+        if (confirm(`Delete note "${note.title}"?`)) {
           deleteNote(noteId, getCurrentUser());
         }
-      } else {
-        openDetailModal(note);
+        return;
       }
+
+      openDetailModal(note);
     });
   });
 }
 
-// Open Detail Modal (Clean Optical Glass Reader)
-function openDetailModal(note) {
-  currentEditingNote = note;
-  populateDetailView(note);
-  switchDetailMode('view');
-
-  const modal = document.getElementById('detail-modal');
+// Modal Controllers
+export function openCaptureModal(title = "Record Voice Thought") {
+  const modal = document.getElementById('capture-modal');
+  const titleEl = document.getElementById('capture-modal-title');
+  if (titleEl) titleEl.textContent = title;
   modal?.classList.add('active');
 }
 
+export function closeCaptureModal() {
+  stopRecording();
+  document.getElementById('capture-modal')?.classList.remove('active');
+}
+
+export function openDetailModal(note) {
+  currentEditingNote = note;
+  populateDetailView(note);
+  switchDetailMode('view');
+  document.getElementById('detail-modal')?.classList.add('active');
+}
+
+export function closeDetailModal() {
+  document.getElementById('detail-modal')?.classList.remove('active');
+  currentEditingNote = null;
+}
+
+export function openSettingsModal() {
+  renderGeminiPool();
+  renderGroqPool();
+  setEngineSelection(getSelectedEngine(), false);
+  const currentModel = getSelectedModel();
+  const modelSelect = document.getElementById('gemini-model-select');
+  if (modelSelect) modelSelect.value = currentModel;
+  document.getElementById('settings-modal')?.classList.add('active');
+}
+
+export function closeSettingsModal() {
+  document.getElementById('settings-modal')?.classList.remove('active');
+}
+
+export function openShareModal(note) {
+  currentSharingNote = note;
+  const modal = document.getElementById('share-modal');
+  const badge = document.getElementById('share-preview-badge');
+  const title = document.getElementById('share-preview-title');
+  const summary = document.getElementById('share-preview-summary');
+  const linkInput = document.getElementById('share-link-input');
+
+  if (badge) badge.innerText = (note.category || 'IDEA').toUpperCase();
+  if (title) title.innerText = note.title || 'Untitled Thought';
+  if (summary) summary.innerText = note.summary || note.transcript || '';
+  if (linkInput) linkInput.value = `${window.location.origin}${window.location.pathname}?note=${encodeURIComponent(note.id)}`;
+
+  modal?.classList.add('active');
+}
+
+export function closeShareModal() {
+  document.getElementById('share-modal')?.classList.remove('active');
+  currentSharingNote = null;
+}
+
+export function closeAllModals() {
+  closeCaptureModal();
+  closeDetailModal();
+  closeSettingsModal();
+  closeShareModal();
+}
+
+// Note Detail Population
 function populateDetailView(note) {
-  const dateFormatted = new Date(note.createdAt || Date.now()).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  });
-
   const badge = document.getElementById('detail-view-badge');
-  if (badge) badge.innerText = (note.category || 'Idea').toUpperCase();
-
   const dateEl = document.getElementById('detail-view-date');
-  if (dateEl) dateEl.innerText = dateFormatted;
-
-  const titleEl = document.getElementById('detail-view-title');
-  if (titleEl) titleEl.innerText = note.title || 'Untitled Thought';
-
-  const summaryEl = document.getElementById('detail-view-summary');
-  if (summaryEl) summaryEl.innerText = note.summary || 'No summary available.';
-
-  // Key Points
-  const keyPointsContainer = document.getElementById('detail-section-keypoints');
-  const keyPointsList = document.getElementById('detail-view-keypoints');
-  const keyPoints = Array.isArray(note.keyPoints) ? note.keyPoints : [];
-  if (keyPoints.length > 0 && keyPointsList) {
-    keyPointsList.innerHTML = keyPoints.map(p => `
-      <li><span class="bullet-dot">•</span><span>${escapeHtml(p)}</span></li>
-    `).join('');
-    keyPointsContainer.style.display = 'block';
-  } else if (keyPointsContainer) {
-    keyPointsContainer.style.display = 'none';
-  }
-
-  // Action Items
-  const actionsContainer = document.getElementById('detail-section-actions');
+  const title = document.getElementById('detail-view-title');
+  const summary = document.getElementById('detail-view-summary');
+  const keypointsList = document.getElementById('detail-view-keypoints');
   const actionsList = document.getElementById('detail-view-actions');
-  const actionItems = Array.isArray(note.actionItems) ? note.actionItems : [];
-  if (actionItems.length > 0 && actionsList) {
-    const completedList = Array.isArray(note.completedActions) ? note.completedActions : [];
-    actionsList.innerHTML = actionItems.map((a, idx) => {
-      const isDone = completedList.includes(a);
-      return `
-        <div class="task-item-row ${isDone ? 'completed' : ''}" data-task-idx="${idx}" onclick="window.toggleTaskCompletion('${note.id}', ${idx})">
-          <div class="task-checkbox">${isDone ? '✓' : ''}</div>
-          <span class="task-item-text">${escapeHtml(a)}</span>
-        </div>
-      `;
-    }).join('');
-    actionsContainer.style.display = 'block';
-  } else if (actionsContainer) {
-    actionsContainer.style.display = 'none';
+  const transcript = document.getElementById('detail-view-transcript');
+  const imgContainer = document.getElementById('detail-view-image-container');
+  const imgEl = document.getElementById('detail-view-image');
+
+  if (badge) badge.innerText = (note.category || 'IDEA').toUpperCase();
+  if (dateEl) {
+    dateEl.innerText = new Date(note.createdAt || Date.now()).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  }
+  if (title) title.innerText = note.title || 'Untitled Thought';
+  if (summary) summary.innerText = note.summary || '';
+
+  // Image attachment
+  if (imgContainer && imgEl) {
+    if (note.imageUri || note.imageBase64) {
+      imgEl.src = note.imageUri || note.imageBase64;
+      imgContainer.style.display = 'block';
+    } else {
+      imgContainer.style.display = 'none';
+    }
   }
 
-  // Transcript / Raw notes
-  const transcriptContainer = document.getElementById('detail-section-transcript');
-  const transcriptEl = document.getElementById('detail-view-transcript');
-  if (note.transcript && transcriptEl) {
-    transcriptEl.innerText = note.transcript;
-    transcriptContainer.style.display = 'block';
-  } else if (transcriptContainer) {
-    transcriptContainer.style.display = 'none';
+  // Key Insights
+  if (keypointsList) {
+    const points = Array.isArray(note.keyPoints) ? note.keyPoints : [];
+    if (points.length > 0) {
+      keypointsList.innerHTML = points.map(p => `<li>${escapeHtml(p)}</li>`).join('');
+      document.getElementById('detail-section-keypoints').style.display = 'block';
+    } else {
+      document.getElementById('detail-section-keypoints').style.display = 'none';
+    }
+  }
+
+  // Action Items Checklist
+  if (actionsList) {
+    const actions = Array.isArray(note.actionItems) ? note.actionItems : [];
+    const completed = Array.isArray(note.completedActions) ? note.completedActions : [];
+
+    if (actions.length > 0) {
+      actionsList.innerHTML = actions.map((task, idx) => {
+        const isDone = completed.includes(task);
+        return `
+          <div class="card-task-row ${isDone ? 'completed' : ''}" onclick="toggleTaskCompletion('${note.id}', ${idx})" style="cursor: pointer; padding: 6px 0;">
+            <div class="task-checkbox-circle">${isDone ? '✓' : ''}</div>
+            <span class="task-text" style="font-size: 13.5px;">${escapeHtml(task)}</span>
+          </div>
+        `;
+      }).join('');
+      document.getElementById('detail-section-actions').style.display = 'block';
+    } else {
+      document.getElementById('detail-section-actions').style.display = 'none';
+    }
+  }
+
+  if (transcript) {
+    transcript.innerText = note.transcript || note.summary || '';
   }
 }
 
 function switchDetailMode(mode) {
   const viewContainer = document.getElementById('detail-view-container');
+  const viewFooter = document.getElementById('detail-view-footer');
   const editContainer = document.getElementById('detail-edit-container');
+  const editFooter = document.getElementById('detail-edit-footer');
 
   if (mode === 'edit') {
-    viewContainer.style.display = 'none';
-    editContainer.style.display = 'block';
+    if (viewContainer) viewContainer.style.display = 'none';
+    if (viewFooter) viewFooter.style.display = 'none';
+    if (editContainer) editContainer.style.display = 'block';
+    if (editFooter) editFooter.style.display = 'flex';
+
     const titleInput = document.getElementById('detail-edit-title');
     const textarea = document.getElementById('detail-edit-textarea');
-    // Pre-fill with note title and content
     if (currentEditingNote) {
       if (titleInput) titleInput.value = currentEditingNote.title || '';
-      if (textarea) {
-        textarea.value = currentEditingNote.transcript || currentEditingNote.summary || '';
-        textarea.focus();
-      }
+      if (textarea) textarea.value = currentEditingNote.transcript || currentEditingNote.summary || '';
     }
   } else {
-    viewContainer.style.display = 'block';
-    editContainer.style.display = 'none';
+    if (editContainer) editContainer.style.display = 'none';
+    if (editFooter) editFooter.style.display = 'none';
+    if (viewContainer) viewContainer.style.display = 'block';
+    if (viewFooter) viewFooter.style.display = 'flex';
   }
 }
 
-function closeDetailModal() {
-  document.getElementById('detail-modal')?.classList.remove('active');
-  currentEditingNote = null;
-}
-
-// Interactive Task Completion Toggle
-export async function toggleTaskCompletion(noteId, taskIndex) {
-  const note = allNotes.find(n => n.id === noteId);
-  if (!note || !Array.isArray(note.actionItems)) return;
-  const taskText = note.actionItems[taskIndex];
-  if (!taskText) return;
-
-  if (!Array.isArray(note.completedActions)) {
-    note.completedActions = [];
-  }
-
-  const existingIdx = note.completedActions.indexOf(taskText);
-  if (existingIdx >= 0) {
-    note.completedActions.splice(existingIdx, 1);
-  } else {
-    note.completedActions.push(taskText);
-  }
-
-  // Optimistic UI refresh for immediate tactile feedback
-  renderNotesGrid();
-  if (currentEditingNote && currentEditingNote.id === noteId) {
-    currentEditingNote = note;
-    populateDetailView(note);
-  }
-
-  try {
-    const user = getCurrentUser();
-    await saveNote(note, user);
-  } catch (err) {
-    console.error("Failed to sync task completion:", err);
-  }
-}
-window.toggleTaskCompletion = toggleTaskCompletion;
-
-// In-Modal AI Refine
 async function handleRefineInModal() {
   if (!currentEditingNote) return;
 
@@ -570,12 +756,11 @@ async function handleRefineInModal() {
   const btn = document.getElementById('detail-refine-btn');
   const origText = btn.innerHTML;
   btn.disabled = true;
-  btn.innerHTML = `<span class="spinner"></span> Refining with Gemini...`;
+  btn.innerHTML = `Refining with Gemini...`;
 
   try {
     const refined = await refineTextWithAI(text, currentEditingNote.category || 'Idea');
     const enteredTitle = titleInput?.value.trim();
-    // If the title is blank, default, or matches the previous title, adopt the fresh AI title
     const isDefaultOrOldTitle = !enteredTitle || enteredTitle === currentEditingNote.title || enteredTitle === 'Untitled Thought';
     const finalTitle = (!isDefaultOrOldTitle && enteredTitle) ? enteredTitle : (refined.title || currentEditingNote.title);
 
@@ -610,7 +795,6 @@ async function handleRefineInModal() {
   }
 }
 
-// In-Modal Save Raw Content
 async function handleSaveRawInModal() {
   if (!currentEditingNote) return;
 
@@ -634,152 +818,41 @@ async function handleSaveRawInModal() {
   switchDetailMode('view');
 }
 
-// ==========================================================================
-// YOUTUBE-STYLE SHARE MODAL CONTROLLER
-// ==========================================================================
-
-function openShareModal(note) {
-  currentSharingNote = note;
-  const modal = document.getElementById('share-modal');
-  if (!modal) return;
-
-  document.getElementById('share-preview-badge').innerText = (note.category || 'Idea').toUpperCase();
-  document.getElementById('share-preview-title').innerText = note.title || 'Untitled Thought';
-  document.getElementById('share-preview-summary').innerText = note.summary || '';
-
-  // Generate shareable link
-  const shareUrl = `${window.location.origin}${window.location.pathname}#note=${encodeURIComponent(note.id)}`;
-  const input = document.getElementById('share-link-input');
-  if (input) input.value = shareUrl;
-
-  const copyBtn = document.getElementById('copy-link-btn');
-  if (copyBtn) copyBtn.innerText = 'Copy';
-
-  modal.classList.add('active');
-}
-
-function closeShareModal() {
-  document.getElementById('share-modal')?.classList.remove('active');
-  currentSharingNote = null;
-}
-
-async function handleCopyShareLink() {
-  const input = document.getElementById('share-link-input');
-  const btn = document.getElementById('copy-link-btn');
-  if (!input) return;
-
-  try {
-    await navigator.clipboard.writeText(input.value);
-    if (btn) btn.innerText = '✓ Copied!';
-    setTimeout(() => {
-      if (btn) btn.innerText = 'Copy';
-    }, 2000);
-  } catch (err) {
-    input.select();
-    document.execCommand('copy');
-    if (btn) btn.innerText = '✓ Copied!';
+async function handleDeleteCurrentNote() {
+  if (!currentEditingNote) return;
+  if (confirm(`Delete note "${currentEditingNote.title}"?`)) {
+    const idToDelete = currentEditingNote.id;
+    closeDetailModal();
+    await deleteNote(idToDelete, getCurrentUser());
   }
 }
 
-async function handleCopyFullNoteText() {
-  if (!currentSharingNote) return;
+export async function toggleTaskCompletion(noteId, taskIdx) {
+  const note = allNotes.find(n => n.id === noteId);
+  if (!note || !Array.isArray(note.actionItems)) return;
 
-  const keyPointsText = (currentSharingNote.keyPoints || []).map(p => `• ${p}`).join('\n');
-  const actionItemsText = (currentSharingNote.actionItems || []).map(a => `• ${a}`).join('\n');
+  const task = note.actionItems[taskIdx];
+  if (!task) return;
 
-  const fullText = `
-💡 ${currentSharingNote.title} [Tag: #${currentSharingNote.category}]
-
-Summary:
-${currentSharingNote.summary}
-
-${keyPointsText ? `✦ Key Insights:\n${keyPointsText}\n` : ''}
-${actionItemsText ? `✦ Next Steps:\n${actionItemsText}\n` : ''}
-${currentSharingNote.transcript ? `🎙 Notes:\n${currentSharingNote.transcript}\n` : ''}
-— Shared via ThoughtDrop
-  `.trim();
-
-  try {
-    await navigator.clipboard.writeText(fullText);
-    const btn = document.getElementById('share-copy-text-btn');
-    const orig = btn.innerHTML;
-    btn.innerHTML = `<span class="share-icon">✓</span><span>Copied!</span>`;
-    setTimeout(() => { btn.innerHTML = orig; }, 1800);
-  } catch (e) {
-    alert("Could not copy text to clipboard.");
-  }
-}
-
-function handleShareWhatsApp() {
-  if (!currentSharingNote) return;
-  const text = encodeURIComponent(`*${currentSharingNote.title}*\n\n${currentSharingNote.summary}\n\n— Shared via ThoughtDrop`);
-  window.open(`https://api.whatsapp.com/send?text=${text}`, '_blank');
-}
-
-function handleShareEmail() {
-  if (!currentSharingNote) return;
-  const subject = encodeURIComponent(`ThoughtDrop: ${currentSharingNote.title}`);
-  const body = encodeURIComponent(`${currentSharingNote.title}\n\n${currentSharingNote.summary}\n\n${(currentSharingNote.keyPoints || []).map(p => `• ${p}`).join('\n')}`);
-  window.location.href = `mailto:?subject=${subject}&body=${body}`;
-}
-
-function handleShareTwitter() {
-  if (!currentSharingNote) return;
-  const text = encodeURIComponent(`💡 "${currentSharingNote.title}"\n\n${currentSharingNote.summary.slice(0, 150)}...\n\n#ThoughtDrop`);
-  window.open(`https://twitter.com/intent/tweet?text=${text}`, '_blank');
-}
-
-// ==========================================================================
-// SETTINGS MODAL CONTROLLER & MULTI-KEY POOL MANAGEMENT
-// ==========================================================================
-
-function maskKey(key) {
-  if (!key) return '••••••••';
-  const trimmed = key.trim();
-  if (trimmed.length <= 10) return '••••••••';
-  return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
-}
-
-export function openSettingsModal() {
-  const modal = document.getElementById('settings-modal');
-  if (!modal) return;
-
-  renderSettingsModalUI();
-  modal.classList.add('active');
-}
-
-export function closeSettingsModal() {
-  document.getElementById('settings-modal')?.classList.remove('active');
-}
-
-function renderSettingsModalUI() {
-  // 1. Cloud Sync Status
-  const user = getCurrentUser();
-  const statusText = document.getElementById('settings-cloud-status-text');
-  if (statusText) {
-    if (user) {
-      statusText.textContent = `Connected as ${user.displayName || user.email}`;
-    } else {
-      statusText.textContent = 'Cloud Sync Connected (Ready to Sign In)';
-    }
+  const completed = Array.isArray(note.completedActions) ? [...note.completedActions] : [];
+  const existingIdx = completed.indexOf(task);
+  if (existingIdx > -1) {
+    completed.splice(existingIdx, 1);
+  } else {
+    completed.push(task);
   }
 
-  // 2. AI Engine Routing
-  const currentEngine = getSelectedEngine();
-  setEngineSelection(currentEngine, false);
+  const updated = {
+    ...note,
+    completedActions: completed,
+    updatedAt: Date.now()
+  };
 
-  // 3. Model Selector
-  const currentModel = getSelectedModel();
-  const modelSelect = document.getElementById('gemini-model-select');
-  if (modelSelect) modelSelect.value = currentModel;
-
-  // 4. Gemini Key Pool
-  renderGeminiPool();
-
-  // 5. Groq Key Pool
-  renderGroqPool();
+  await saveNote(updated, getCurrentUser());
 }
+window.toggleTaskCompletion = toggleTaskCompletion;
 
+// Settings & Key Pool Rendering
 function renderGeminiPool() {
   const container = document.getElementById('gemini-pool-container');
   const counter = document.getElementById('gemini-pool-counter');
@@ -792,7 +865,7 @@ function renderGeminiPool() {
   if (pool.length === 0) {
     container.innerHTML = `
       <div style="font-size: 11.5px; color: var(--text-muted); padding: 8px 0;">
-        No keys in pool yet. Sign in with Google (top-right) to auto-sync from phone, or add below.
+        No keys in pool yet. Sign in with Google to auto-sync from your phone, or add below.
       </div>
     `;
     return;
@@ -807,9 +880,9 @@ function renderGeminiPool() {
     poolSummaryHtml = `
       <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
         <span style="color: #6ee7b7; font-weight: 600;">
-          📊 Total Gemini Usage: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
+          📊 Total: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
         </span>
-        <button class="btn-glass" onclick="resetGeminiTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);" title="Reset token tracking counters">Reset</button>
+        <button class="btn-glass" onclick="resetGeminiTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);">Reset</button>
       </div>
     `;
   }
@@ -870,9 +943,9 @@ function renderGroqPool() {
     poolSummaryHtml = `
       <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
         <span style="color: #fbbf24; font-weight: 600;">
-          ⚡ Total Groq Usage: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
+          ⚡ Total: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
         </span>
-        <button class="btn-glass" onclick="resetGroqTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);" title="Reset token tracking counters">Reset</button>
+        <button class="btn-glass" onclick="resetGroqTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);">Reset</button>
       </div>
     `;
   }
@@ -930,6 +1003,8 @@ export function saveSettings() {
   const modelSelect = document.getElementById('gemini-model-select');
   if (modelSelect) {
     localStorage.setItem('thoughtdrop_selected_model', modelSelect.value);
+    const heroLabel = document.getElementById('hero-model-label');
+    if (heroLabel) heroLabel.textContent = modelSelect.value.toUpperCase();
   }
   saveAiKeysToFirestore();
   closeSettingsModal();
@@ -1037,68 +1112,83 @@ window.onTokenUsageRecorded = () => {
   renderGroqPool();
 };
 
-// Global hooks for HTML inline listeners
+// Share Handlers
+function handleCopyShareLink() {
+  const linkInput = document.getElementById('share-link-input');
+  if (!linkInput) return;
+  navigator.clipboard.writeText(linkInput.value).then(() => {
+    const copyBtn = document.getElementById('copy-link-btn');
+    if (copyBtn) {
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => copyBtn.textContent = orig, 1500);
+    }
+  });
+}
+
+function handleCopyFullText() {
+  if (!currentSharingNote) return;
+  const note = currentSharingNote;
+  let text = `# ${note.title || 'Untitled Thought'}\n\n`;
+  if (note.summary) text += `**Summary:**\n${note.summary}\n\n`;
+  if (Array.isArray(note.keyPoints) && note.keyPoints.length > 0) {
+    text += `**Key Points:**\n${note.keyPoints.map(p => `• ${p}`).join('\n')}\n\n`;
+  }
+  if (Array.isArray(note.actionItems) && note.actionItems.length > 0) {
+    text += `**Actions:**\n${note.actionItems.map(a => `- [ ] ${a}`).join('\n')}\n\n`;
+  }
+  if (note.transcript) {
+    text += `**Original Notes:**\n${note.transcript}\n`;
+  }
+  navigator.clipboard.writeText(text).then(() => {
+    alert("Full note copied to clipboard!");
+  });
+}
+
+function handleShareWhatsApp() {
+  if (!currentSharingNote) return;
+  const title = currentSharingNote.title || 'ThoughtDrop Note';
+  const url = `${window.location.origin}${window.location.pathname}?note=${encodeURIComponent(currentSharingNote.id)}`;
+  window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(`Check out this thought: "${title}"\n${url}`)}`, '_blank');
+}
+
+function handleShareEmail() {
+  if (!currentSharingNote) return;
+  const title = currentSharingNote.title || 'ThoughtDrop Note';
+  const url = `${window.location.origin}${window.location.pathname}?note=${encodeURIComponent(currentSharingNote.id)}`;
+  const body = `Thought: ${title}\n\nSummary:\n${currentSharingNote.summary || ''}\n\nView here: ${url}`;
+  window.open(`mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`, '_blank');
+}
+
+function handleShareTwitter() {
+  if (!currentSharingNote) return;
+  const title = currentSharingNote.title || 'ThoughtDrop Note';
+  const url = `${window.location.origin}${window.location.pathname}?note=${encodeURIComponent(currentSharingNote.id)}`;
+  window.open(`https://twitter.com/intent/tweet?text=${encodeURIComponent(`💡 "${title}" - captured with @ThoughtDrop\n${url}`)}`, '_blank');
+}
+
+// Utility Helpers
+function maskKey(key) {
+  if (!key) return '';
+  if (key.length <= 8) return '••••' + key.slice(-4);
+  return key.slice(0, 4) + '••••' + key.slice(-4);
+}
+
+function escapeHtml(str) {
+  if (!str) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+// Global hooks
 window.openSettingsModal = openSettingsModal;
 window.closeSettingsModal = closeSettingsModal;
 window.saveSettings = saveSettings;
 window.closeAllModals = closeAllModals;
 window.setEngineSelection = setEngineSelection;
-
-// Setup add key button listeners
-document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('add-gemini-key-btn')?.addEventListener('click', window.addGeminiKeyFromInput);
-  document.getElementById('add-groq-key-btn')?.addEventListener('click', window.addGroqKeyFromInput);
-  document.getElementById('save-settings-btn')?.addEventListener('click', saveSettings);
-});
-
-// Listener when phone app pushes fresh API keys to Firestore
-window.onAiKeysSynced = (data) => {
-  renderSettingsModalUI();
-};
-
-window.showSyncWarning = function(msg) {
-  let toast = document.getElementById('sync-toast');
-  if (!toast) {
-    toast = document.createElement('div');
-    toast.id = 'sync-toast';
-    toast.style.cssText = `
-      position: fixed;
-      bottom: 24px;
-      right: 24px;
-      max-width: 360px;
-      padding: 12px 18px;
-      border-radius: 12px;
-      background: rgba(18, 18, 24, 0.95);
-      border: 1px solid rgba(255, 51, 102, 0.4);
-      color: #fff;
-      font-size: 13px;
-      font-weight: 500;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
-      z-index: 9999;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      transition: all 0.3s ease;
-      opacity: 0;
-      transform: translateY(10px);
-    `;
-    document.body.appendChild(toast);
-  }
-  toast.innerHTML = `<span>⚠️</span> <span>${escapeHtml(msg)}</span>`;
-  toast.style.opacity = '1';
-  toast.style.transform = 'translateY(0)';
-  setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(10px)';
-  }, 4500);
-};
-
-function escapeHtml(text) {
-  if (!text) return '';
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
+window.openCaptureModal = openCaptureModal;
+window.closeCaptureModal = closeCaptureModal;
