@@ -1,45 +1,90 @@
 /**
- * ThoughtDrop Web Studio - Dual AI Engine with Multi-Key Pool Rotation
- * - Google Gemini Native (Hydrogen & Flash tiers)
+ * ThoughtDrop Web Studio - Dual AI Engine with Multi-Key Pool Rotation & Token Usage Analytics
+ * - Google Gemini Native (Hydrogen & Flash tiers with official Google endpoints)
  * - Groq Cloud Llama 3 Failover
+ * - Token Usage & Cost Analytics (prompt, candidates, total tokens, estimated spend)
  * - Automatic Key Failover on Quota Exhaustion (429)
- * - Parity with ThoughtDrop Android App
+ * - Automatic Key Pool Restoration
  */
 
-// Helper to get all Gemini keys
+// Helper to get all Gemini keys with token tracking defaults
 export function getGeminiKeys() {
   const poolStr = localStorage.getItem('thoughtdrop_gemini_pool');
   if (poolStr) {
     try {
       const pool = JSON.parse(poolStr);
-      if (Array.isArray(pool) && pool.length > 0) return pool;
+      if (Array.isArray(pool) && pool.length > 0) {
+        return pool.map(item => ({
+          id: item.id || 'gemini_' + Math.random().toString(36).substring(2, 9),
+          key: item.key,
+          label: item.label || 'Gemini Key',
+          isExhausted: Boolean(item.isExhausted),
+          callCount: item.callCount || 0,
+          promptTokens: item.promptTokens || 0,
+          candidatesTokens: item.candidatesTokens || 0,
+          totalTokens: item.totalTokens || 0,
+          lastUsedAt: item.lastUsedAt || 0
+        }));
+      }
     } catch (_) {}
   }
   const single = localStorage.getItem('thoughtdrop_gemini_key');
   if (single) {
-    return [{ id: 'gemini_primary', key: single, label: 'Primary Gemini Key', isExhausted: false }];
+    return [{
+      id: 'gemini_primary',
+      key: single,
+      label: 'Primary Gemini Key',
+      isExhausted: false,
+      callCount: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      totalTokens: 0,
+      lastUsedAt: 0
+    }];
   }
   return [];
 }
 
-// Helper to get all Groq keys
+// Helper to get all Groq keys with token tracking defaults
 export function getGroqKeys() {
   const poolStr = localStorage.getItem('thoughtdrop_groq_pool');
   if (poolStr) {
     try {
       const pool = JSON.parse(poolStr);
-      if (Array.isArray(pool) && pool.length > 0) return pool;
+      if (Array.isArray(pool) && pool.length > 0) {
+        return pool.map(item => ({
+          id: item.id || 'groq_' + Math.random().toString(36).substring(2, 9),
+          key: item.key,
+          label: item.label || 'Groq Key',
+          isExhausted: Boolean(item.isExhausted),
+          callCount: item.callCount || 0,
+          promptTokens: item.promptTokens || 0,
+          candidatesTokens: item.candidatesTokens || 0,
+          totalTokens: item.totalTokens || 0,
+          lastUsedAt: item.lastUsedAt || 0
+        }));
+      }
     } catch (_) {}
   }
   const single = localStorage.getItem('thoughtdrop_groq_key');
   if (single) {
-    return [{ id: 'groq_primary', key: single, label: 'Primary Groq Key', isExhausted: false }];
+    return [{
+      id: 'groq_primary',
+      key: single,
+      label: 'Primary Groq Key',
+      isExhausted: false,
+      callCount: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      totalTokens: 0,
+      lastUsedAt: 0
+    }];
   }
   return [];
 }
 
 export function getSelectedModel() {
-  return localStorage.getItem('thoughtdrop_selected_model') || 'gemini-4-hydrogen';
+  return localStorage.getItem('thoughtdrop_selected_model') || 'gemini-2.5-flash';
 }
 
 export function getSelectedEngine() {
@@ -49,16 +94,107 @@ export function getSelectedEngine() {
 export function markKeyExhausted(provider, keyId) {
   const storageKey = provider === 'groq' ? 'thoughtdrop_groq_pool' : 'thoughtdrop_gemini_pool';
   const pool = provider === 'groq' ? getGroqKeys() : getGeminiKeys();
-  const updated = pool.map(item => item.id === keyId || item.key === keyId ? { ...item, isExhausted: true } : item);
+  const updated = pool.map(item => (item.id === keyId || item.key === keyId) ? { ...item, isExhausted: true } : item);
   localStorage.setItem(storageKey, JSON.stringify(updated));
 }
 
-export function resetExhaustedKeys() {
-  const gPool = getGeminiKeys().map(item => ({ ...item, isExhausted: false }));
-  localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(gPool));
+export function resetExhaustedKeys(provider = 'all') {
+  if (provider === 'all' || provider === 'gemini') {
+    const gPool = getGeminiKeys().map(item => ({ ...item, isExhausted: false }));
+    localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(gPool));
+  }
+  if (provider === 'all' || provider === 'groq') {
+    const groqPool = getGroqKeys().map(item => ({ ...item, isExhausted: false }));
+    localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(groqPool));
+  }
+}
 
-  const groqPool = getGroqKeys().map(item => ({ ...item, isExhausted: false }));
-  localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(groqPool));
+/**
+ * Record token usage per API key
+ */
+export function recordKeyUsage(provider, keyId, promptTokens, candidatesTokens, totalTokens) {
+  const storageKey = provider === 'groq' ? 'thoughtdrop_groq_pool' : 'thoughtdrop_gemini_pool';
+  const pool = provider === 'groq' ? getGroqKeys() : getGeminiKeys();
+  const updated = pool.map(item => {
+    if (item.id === keyId || item.key === keyId) {
+      const p = (item.promptTokens || 0) + (promptTokens || 0);
+      const c = (item.candidatesTokens || 0) + (candidatesTokens || 0);
+      const t = (item.totalTokens || 0) + (totalTokens || (promptTokens + candidatesTokens));
+      return {
+        ...item,
+        promptTokens: p,
+        candidatesTokens: c,
+        totalTokens: t,
+        callCount: (item.callCount || 0) + 1,
+        lastUsedAt: Date.now()
+      };
+    }
+    return item;
+  });
+  localStorage.setItem(storageKey, JSON.stringify(updated));
+
+  // Trigger UI update & Firestore sync
+  if (typeof window.onTokenUsageRecorded === 'function') {
+    window.onTokenUsageRecorded(provider, keyId);
+  }
+  if (typeof window.syncAiKeysToFirestore === 'function') {
+    window.syncAiKeysToFirestore();
+  }
+}
+
+/**
+ * Calculate estimated cost in USD based on official token pricing
+ */
+export function calculateEstimatedCost(provider, promptTokens, candidatesTokens) {
+  if (provider === 'gemini') {
+    // Gemini 2.5/2.0/1.5 Flash: $0.075 per 1M prompt tokens, $0.30 per 1M output tokens
+    const pCost = ((promptTokens || 0) / 1000000) * 0.075;
+    const cCost = ((candidatesTokens || 0) / 1000000) * 0.30;
+    return pCost + cCost;
+  } else if (provider === 'groq') {
+    // Groq Llama 3.3 70B: $0.59 per 1M input tokens, $0.79 per 1M output tokens
+    const pCost = ((promptTokens || 0) / 1000000) * 0.59;
+    const cCost = ((candidatesTokens || 0) / 1000000) * 0.79;
+    return pCost + cCost;
+  }
+  return 0;
+}
+
+/**
+ * Reset token usage counters for a provider
+ */
+export function resetTokenStats(provider) {
+  const storageKey = provider === 'groq' ? 'thoughtdrop_groq_pool' : 'thoughtdrop_gemini_pool';
+  const pool = provider === 'groq' ? getGroqKeys() : getGeminiKeys();
+  const updated = pool.map(item => ({
+    ...item,
+    promptTokens: 0,
+    candidatesTokens: 0,
+    totalTokens: 0,
+    callCount: 0,
+    isExhausted: false
+  }));
+  localStorage.setItem(storageKey, JSON.stringify(updated));
+  if (typeof window.syncAiKeysToFirestore === 'function') {
+    window.syncAiKeysToFirestore();
+  }
+}
+window.resetTokenStats = resetTokenStats;
+
+/**
+ * Map aliases / marketing names to actual Google Gemini API endpoints
+ */
+function resolveGeminiModelEndpoint(modelName) {
+  switch (modelName) {
+    case 'gemini-4-hydrogen':
+      return 'gemini-2.5-flash';
+    case 'gemini-3.8-flash':
+      return 'gemini-2.0-flash';
+    case 'gemini-3.5-flash-lite':
+      return 'gemini-1.5-flash';
+    default:
+      return modelName || 'gemini-2.5-flash';
+  }
 }
 
 /**
@@ -89,12 +225,18 @@ export async function refineTextWithAI(rawText, userCategory = 'Idea') {
 }
 
 /**
- * Gemini Refinement with Multi-Key Rotation and Model Fallback
+ * Gemini Refinement with Multi-Key Rotation, Real Models & Token Tracking
  */
 async function refineWithGemini(rawText, userCategory, preferredModel) {
-  const pool = getGeminiKeys();
+  let pool = getGeminiKeys();
   if (pool.length === 0) {
-    throw new Error("No Gemini API keys found. Sign into Google (top-right) to sync from your phone or add a key in Settings (⚙).");
+    throw new Error("No Gemini API keys found. Sign into Google (top-right) to sync your keys from your phone, or add a key in Settings (⚙).");
+  }
+
+  // If all keys in pool are marked exhausted, reset them so user is never permanently blocked
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
   }
 
   const promptText = `
@@ -126,14 +268,15 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
     }
   };
 
-  // Model candidate hierarchy: requested model first, then compatible fallbacks
+  const primaryTarget = resolveGeminiModelEndpoint(preferredModel);
+  // Prioritized list of real Google Gemini API endpoints
   const modelCandidates = [
-    preferredModel,
-    'gemini-4-hydrogen',
-    'gemini-3.8-flash',
+    primaryTarget,
+    'gemini-2.5-flash',
     'gemini-2.0-flash',
-    'gemini-1.5-flash'
-  ].filter((v, i, a) => a.indexOf(v) === i); // remove duplicates
+    'gemini-1.5-flash',
+    'gemini-1.5-pro'
+  ].filter((v, i, a) => a.indexOf(v) === i);
 
   let lastError = null;
 
@@ -160,7 +303,7 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
             break; // Break model loop, try next key in pool
           }
 
-          // If model not found or deprecated, try next model candidate
+          // If model not found or deprecated on this endpoint, try next model candidate
           if (response.status === 404 || errMsg.toLowerCase().includes('not found') || errMsg.toLowerCase().includes('no longer available')) {
             console.warn(`Model ${modelName} unavailable (${errMsg}). Trying next candidate...`);
             continue;
@@ -170,6 +313,14 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
         }
 
         const data = await response.json();
+
+        // Track and record token usage
+        const usage = data.usageMetadata || {};
+        const promptTokens = usage.promptTokenCount || 0;
+        const candidatesTokens = usage.candidatesTokenCount || 0;
+        const totalTokens = usage.totalTokenCount || (promptTokens + candidatesTokens);
+        recordKeyUsage('gemini', entry.id, promptTokens, candidatesTokens, totalTokens);
+
         const rawResponseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
         const cleanedJson = rawResponseText
           .replace(/^```json\s*/i, '')
@@ -187,24 +338,27 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
         };
       } catch (err) {
         lastError = err;
-        // If error is not a model not-found error, try next key
-        if (!err.message?.toLowerCase().includes('no longer available') && !err.message?.toLowerCase().includes('not found')) {
-          break;
-        }
+        // If error is not a model not-found error, try next candidate or key
       }
     }
   }
 
-  throw lastError || new Error("All active Gemini keys in your pool failed or ran out of quota.");
+  throw lastError || new Error("All active Gemini keys in your pool failed or ran out of quota. Add another free key in Settings (⚙).");
 }
 
 /**
- * Groq Llama 3 Refinement (OpenAI-Compatible endpoint)
+ * Groq Llama 3 Refinement (OpenAI-Compatible endpoint) with Token Tracking
  */
 async function refineWithGroq(rawText, userCategory) {
-  const pool = getGroqKeys();
+  let pool = getGroqKeys();
   if (pool.length === 0) {
-    throw new Error("No Groq API keys found. Sign into Google (top-right) to sync from your phone or add a Groq key in Settings (⚙).");
+    throw new Error("No Groq API keys found. Sign into Google (top-right) to sync your keys from your phone, or add a Groq key in Settings (⚙).");
+  }
+
+  // Reset exhausted keys if all were marked exhausted
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('groq');
+    pool = getGroqKeys();
   }
 
   const promptText = `
@@ -264,6 +418,14 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
         }
 
         const data = await response.json();
+
+        // Track and record Groq token usage
+        const usage = data.usage || {};
+        const promptTokens = usage.prompt_tokens || 0;
+        const candidatesTokens = usage.completion_tokens || 0;
+        const totalTokens = usage.total_tokens || (promptTokens + candidatesTokens);
+        recordKeyUsage('groq', entry.id, promptTokens, candidatesTokens, totalTokens);
+
         const content = data.choices?.[0]?.message?.content || '{}';
         const parsed = JSON.parse(content);
         return {
@@ -279,5 +441,5 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
     }
   }
 
-  throw new Error("All Groq keys in your pool failed or ran out of quota.");
+  throw new Error("All Groq keys in your pool failed or ran out of quota. Add another key in Settings (⚙).");
 }

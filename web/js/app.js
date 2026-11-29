@@ -3,8 +3,8 @@
  */
 
 import { initAuth, loginWithGoogle, logout, getCurrentUser, onUserChanged } from './auth.js';
-import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged } from './db.js';
-import { refineTextWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine } from './ai.js';
+import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore } from './db.js';
+import { refineTextWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { exportNotePdf } from './pdf.js';
 
 let allNotes = [];
@@ -256,7 +256,13 @@ async function handleRefineNote() {
       refineBtn.innerHTML = origBtnText;
     }, 1500);
   } catch (err) {
-    alert("AI Refinement Error: " + err.message);
+    if (err.message && err.message.includes("No Gemini API keys found")) {
+      if (confirm(err.message + "\n\nWould you like to open Settings now to add your Gemini API key?")) {
+        openSettingsModal();
+      }
+    } else {
+      alert("AI Refinement Error: " + err.message);
+    }
     refineBtn.disabled = false;
     refineBtn.innerHTML = origBtnText;
   }
@@ -568,14 +574,20 @@ async function handleRefineInModal() {
 
   try {
     const refined = await refineTextWithAI(text, currentEditingNote.category || 'Idea');
-    const userSpecifiedTitle = titleInput?.value.trim();
+    const enteredTitle = titleInput?.value.trim();
+    // If the title is blank, default, or matches the previous title, adopt the fresh AI title
+    const isDefaultOrOldTitle = !enteredTitle || enteredTitle === currentEditingNote.title || enteredTitle === 'Untitled Thought';
+    const finalTitle = (!isDefaultOrOldTitle && enteredTitle) ? enteredTitle : (refined.title || currentEditingNote.title);
+
     const updatedNote = {
       ...currentEditingNote,
       ...refined,
-      title: userSpecifiedTitle || refined.title || currentEditingNote.title,
+      title: finalTitle,
       transcript: text,
       updatedAt: Date.now()
     };
+
+    if (titleInput) titleInput.value = finalTitle;
 
     await saveNote(updatedNote, getCurrentUser());
     currentEditingNote = updatedNote;
@@ -585,7 +597,14 @@ async function handleRefineInModal() {
     btn.innerHTML = origText;
     btn.disabled = false;
   } catch (err) {
-    alert("Refine Error: " + err.message);
+    if (err.message && err.message.includes("No Gemini API keys found")) {
+      if (confirm(err.message + "\n\nWould you like to open Settings now to add your Gemini API key?")) {
+        closeDetailModal();
+        openSettingsModal();
+      }
+    } else {
+      alert("Refine Error: " + err.message);
+    }
     btn.disabled = false;
     btn.innerHTML = origText;
   }
@@ -779,20 +798,49 @@ function renderGeminiPool() {
     return;
   }
 
-  container.innerHTML = pool.map(item => `
-    <div class="key-pool-pill">
-      <div>
-        <span style="font-weight: 600; color: #fff;">${escapeHtml(item.label || 'Gemini Key')}</span>
-        <span style="font-family: var(--font-mono); color: var(--text-muted); margin-left: 6px;">${maskKey(item.key)}</span>
-      </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 10px; ${item.isExhausted ? 'background: rgba(239, 68, 68, 0.15); color: #f87171;' : 'background: rgba(16, 185, 129, 0.15); color: #34d399;'}">
-          ${item.isExhausted ? 'Quota Exhausted' : 'Ready'}
+  const totalPoolTokens = pool.reduce((sum, item) => sum + (item.totalTokens || 0), 0);
+  const totalPoolCalls = pool.reduce((sum, item) => sum + (item.callCount || 0), 0);
+  const totalPoolCost = pool.reduce((sum, item) => sum + calculateEstimatedCost('gemini', item.promptTokens || 0, item.candidatesTokens || 0), 0);
+
+  let poolSummaryHtml = '';
+  if (totalPoolCalls > 0 || totalPoolTokens > 0) {
+    poolSummaryHtml = `
+      <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.2); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
+        <span style="color: #6ee7b7; font-weight: 600;">
+          📊 Total Gemini Usage: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
         </span>
-        <button class="btn-glass" onclick="removeGeminiKey('${item.id || item.key}')" style="padding: 2px 6px; font-size: 11px; color: #f87171;" title="Remove Key">&times;</button>
+        <button class="btn-glass" onclick="resetGeminiTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);" title="Reset token tracking counters">Reset</button>
       </div>
-    </div>
-  `).join('');
+    `;
+  }
+
+  container.innerHTML = poolSummaryHtml + pool.map(item => {
+    const cost = calculateEstimatedCost('gemini', item.promptTokens || 0, item.candidatesTokens || 0);
+    const hasUsage = (item.callCount || 0) > 0 || (item.totalTokens || 0) > 0;
+    return `
+      <div class="key-pool-pill" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 9px 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div>
+            <span style="font-weight: 600; color: #fff;">${escapeHtml(item.label || 'Gemini Key')}</span>
+            <span style="font-family: var(--font-mono); color: var(--text-muted); margin-left: 6px;">${maskKey(item.key)}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 10px; ${item.isExhausted ? 'background: rgba(239, 68, 68, 0.15); color: #f87171;' : 'background: rgba(16, 185, 129, 0.15); color: #34d399;'}">
+              ${item.isExhausted ? 'Quota Exhausted' : 'Ready'}
+            </span>
+            <button class="btn-glass" onclick="removeGeminiKey('${item.id || item.key}')" style="padding: 2px 6px; font-size: 11px; color: #f87171;" title="Remove Key">&times;</button>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 11px; color: ${hasUsage ? '#a7f3d0' : 'var(--text-muted)'}; background: rgba(0,0,0,0.25); border-radius: 6px; padding: 4px 8px;">
+          <span>⚡ <strong>${(item.totalTokens || 0).toLocaleString()}</strong> tokens (${(item.promptTokens || 0).toLocaleString()} in / ${(item.candidatesTokens || 0).toLocaleString()} out)</span>
+          <span>•</span>
+          <span>${item.callCount || 0} calls</span>
+          <span>•</span>
+          <span style="color: #6ee7b7; font-weight: 600;">~$${cost.toFixed(4)} USD</span>
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 function renderGroqPool() {
@@ -813,20 +861,49 @@ function renderGroqPool() {
     return;
   }
 
-  container.innerHTML = pool.map(item => `
-    <div class="key-pool-pill">
-      <div>
-        <span style="font-weight: 600; color: #fff;">${escapeHtml(item.label || 'Groq Key')}</span>
-        <span style="font-family: var(--font-mono); color: var(--text-muted); margin-left: 6px;">${maskKey(item.key)}</span>
-      </div>
-      <div style="display: flex; align-items: center; gap: 8px;">
-        <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 10px; ${item.isExhausted ? 'background: rgba(239, 68, 68, 0.15); color: #f87171;' : 'background: rgba(245, 158, 11, 0.15); color: #fbbf24;'}">
-          ${item.isExhausted ? 'Quota Exhausted' : 'Ready'}
+  const totalPoolTokens = pool.reduce((sum, item) => sum + (item.totalTokens || 0), 0);
+  const totalPoolCalls = pool.reduce((sum, item) => sum + (item.callCount || 0), 0);
+  const totalPoolCost = pool.reduce((sum, item) => sum + calculateEstimatedCost('groq', item.promptTokens || 0, item.candidatesTokens || 0), 0);
+
+  let poolSummaryHtml = '';
+  if (totalPoolCalls > 0 || totalPoolTokens > 0) {
+    poolSummaryHtml = `
+      <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(245, 158, 11, 0.08); border: 1px solid rgba(245, 158, 11, 0.2); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; font-size: 11px;">
+        <span style="color: #fbbf24; font-weight: 600;">
+          ⚡ Total Groq Usage: ${totalPoolTokens.toLocaleString()} tokens • ${totalPoolCalls} calls • ~$${totalPoolCost.toFixed(4)} USD
         </span>
-        <button class="btn-glass" onclick="removeGroqKey('${item.id || item.key}')" style="padding: 2px 6px; font-size: 11px; color: #f87171;" title="Remove Key">&times;</button>
+        <button class="btn-glass" onclick="resetGroqTokenStats()" style="padding: 2px 8px; font-size: 10px; color: var(--text-muted);" title="Reset token tracking counters">Reset</button>
       </div>
-    </div>
-  `).join('');
+    `;
+  }
+
+  container.innerHTML = poolSummaryHtml + pool.map(item => {
+    const cost = calculateEstimatedCost('groq', item.promptTokens || 0, item.candidatesTokens || 0);
+    const hasUsage = (item.callCount || 0) > 0 || (item.totalTokens || 0) > 0;
+    return `
+      <div class="key-pool-pill" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 9px 12px;">
+        <div style="display: flex; align-items: center; justify-content: space-between;">
+          <div>
+            <span style="font-weight: 600; color: #fff;">${escapeHtml(item.label || 'Groq Key')}</span>
+            <span style="font-family: var(--font-mono); color: var(--text-muted); margin-left: 6px;">${maskKey(item.key)}</span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-size: 10.5px; padding: 2px 7px; border-radius: 10px; ${item.isExhausted ? 'background: rgba(239, 68, 68, 0.15); color: #f87171;' : 'background: rgba(245, 158, 11, 0.15); color: #fbbf24;'}">
+              ${item.isExhausted ? 'Quota Exhausted' : 'Ready'}
+            </span>
+            <button class="btn-glass" onclick="removeGroqKey('${item.id || item.key}')" style="padding: 2px 6px; font-size: 11px; color: #f87171;" title="Remove Key">&times;</button>
+          </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; font-size: 11px; color: ${hasUsage ? '#fde68a' : 'var(--text-muted)'}; background: rgba(0,0,0,0.25); border-radius: 6px; padding: 4px 8px;">
+          <span>⚡ <strong>${(item.totalTokens || 0).toLocaleString()}</strong> tokens (${(item.promptTokens || 0).toLocaleString()} in / ${(item.candidatesTokens || 0).toLocaleString()} out)</span>
+          <span>•</span>
+          <span>${item.callCount || 0} calls</span>
+          <span>•</span>
+          <span style="color: #fbbf24; font-weight: 600;">~$${cost.toFixed(4)} USD</span>
+        </div>
+      </div>
+    `;
+  }).join('');
 }
 
 export function setEngineSelection(engine, saveToStorage = true) {
@@ -845,6 +922,7 @@ export function setEngineSelection(engine, saveToStorage = true) {
   });
   if (saveToStorage) {
     localStorage.setItem('thoughtdrop_selected_engine', engine);
+    saveAiKeysToFirestore();
   }
 }
 
@@ -853,7 +931,7 @@ export function saveSettings() {
   if (modelSelect) {
     localStorage.setItem('thoughtdrop_selected_model', modelSelect.value);
   }
-
+  saveAiKeysToFirestore();
   closeSettingsModal();
 }
 
@@ -869,10 +947,16 @@ window.addGeminiKeyFromInput = () => {
       id: 'gemini_' + Date.now(),
       key: key,
       label: `Gemini Account (${pool.length + 1})`,
-      isExhausted: false
+      isExhausted: false,
+      callCount: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      totalTokens: 0,
+      lastUsedAt: 0
     });
     localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(pool));
     localStorage.setItem('thoughtdrop_gemini_key', key);
+    saveAiKeysToFirestore();
   }
   input.value = '';
   renderGeminiPool();
@@ -890,10 +974,16 @@ window.addGroqKeyFromInput = () => {
       id: 'groq_' + Date.now(),
       key: key,
       label: `Groq Account (${pool.length + 1})`,
-      isExhausted: false
+      isExhausted: false,
+      callCount: 0,
+      promptTokens: 0,
+      candidatesTokens: 0,
+      totalTokens: 0,
+      lastUsedAt: 0
     });
     localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(pool));
     localStorage.setItem('thoughtdrop_groq_key', key);
+    saveAiKeysToFirestore();
   }
   input.value = '';
   renderGroqPool();
@@ -907,6 +997,7 @@ window.removeGeminiKey = (keyId) => {
   } else {
     localStorage.removeItem('thoughtdrop_gemini_key');
   }
+  saveAiKeysToFirestore();
   renderGeminiPool();
 };
 
@@ -918,6 +1009,31 @@ window.removeGroqKey = (keyId) => {
   } else {
     localStorage.removeItem('thoughtdrop_groq_key');
   }
+  saveAiKeysToFirestore();
+  renderGroqPool();
+};
+
+window.resetGeminiTokenStats = () => {
+  if (confirm("Reset token tracking and usage statistics for all Gemini keys?")) {
+    resetTokenStats('gemini');
+    renderGeminiPool();
+  }
+};
+
+window.resetGroqTokenStats = () => {
+  if (confirm("Reset token tracking and usage statistics for all Groq keys?")) {
+    resetTokenStats('groq');
+    renderGroqPool();
+  }
+};
+
+window.onAiKeysSynced = () => {
+  renderGeminiPool();
+  renderGroqPool();
+};
+
+window.onTokenUsageRecorded = () => {
+  renderGeminiPool();
   renderGroqPool();
 };
 

@@ -95,6 +95,7 @@ fun HomeScreen(
     val playbackState by viewModel.playbackState.collectAsState()
     val followUpState by viewModel.followUpState.collectAsState()
     val apiKey by viewModel.settingsRepo.apiKeyFlow.collectAsState()
+    val currentUser by viewModel.syncManager.currentUser.collectAsState()
 
     // Warm Sunset Amber Palette (Matching Screenshot)
     val accentAmber = Color(0xFFF59E0B)
@@ -344,7 +345,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 135.dp)
             ) {
-                // 1. Top Brand Header: ✦ SPECTRUM ACTIVE + "Clear Thoughts, Bold Action" + M Avatar
+                // 1. Top Brand Header: ✦ SPECTRUM ACTIVE + "Clear Thoughts, Bold Action" + Live Sync Badge + M Avatar
                 item(key = "brand_header") {
                     Row(
                         modifier = Modifier
@@ -354,14 +355,45 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            Text(
-                                text = "✦ SPECTRUM ACTIVE",
-                                fontSize = 10.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = accentAmber,
-                                letterSpacing = 0.8.sp
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "✦ SPECTRUM ACTIVE",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentAmber,
+                                    letterSpacing = 0.8.sp
+                                )
+                                // Live Cloud Sync Status Pill
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (currentUser != null) Color(0x2610B981) else Color(0x26F59E0B),
+                                    border = BorderStroke(1.dp, if (currentUser != null) Color(0x6610B981) else Color(0x66F59E0B)),
+                                    modifier = Modifier.clickable { showSettingsDialog = true }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(if (currentUser != null) Color(0xFF10B981) else Color(0xFFF59E0B))
+                                        )
+                                        Text(
+                                            text = if (currentUser != null) "Cloud Synced" else "Offline • Tap to Sync",
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (currentUser != null) Color(0xFF34D399) else Color(0xFFFBBF24)
+                                        )
+                                    }
+                                }
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "Clear Thoughts, Bold Action",
@@ -377,15 +409,16 @@ fun HomeScreen(
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
-                                .background(accentAmber, CircleShape)
+                                .background(if (currentUser != null) accentAmber else Color(0x44F59E0B), CircleShape)
+                                .border(BorderStroke(1.2.dp, if (currentUser != null) Color(0xFFFBBF24) else Color(0x66F59E0B)), CircleShape)
                                 .clickable { showSettingsDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "M",
+                                text = if (currentUser != null && !currentUser?.displayName.isNullOrBlank()) currentUser!!.displayName!!.take(1).uppercase() else "M",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
-                                color = Color.Black
+                                color = if (currentUser != null) Color.Black else Color.White
                             )
                         }
                     }

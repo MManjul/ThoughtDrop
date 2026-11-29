@@ -127,11 +127,44 @@ export async function initDb(user) {
             changed = true;
           }
           if (Array.isArray(data.geminiPool) && data.geminiPool.length > 0) {
-            localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(data.geminiPool));
+            // Intelligently merge remote keys with local usage stats
+            const localPoolStr = localStorage.getItem('thoughtdrop_gemini_pool');
+            let localPool = [];
+            try { if (localPoolStr) localPool = JSON.parse(localPoolStr); } catch (_) {}
+            const merged = data.geminiPool.map(r => {
+              const l = localPool.find(item => item.id === r.id || item.key === r.key);
+              if (l) {
+                return {
+                  ...r,
+                  promptTokens: Math.max(r.promptTokens || 0, l.promptTokens || 0),
+                  candidatesTokens: Math.max(r.candidatesTokens || 0, l.candidatesTokens || 0),
+                  totalTokens: Math.max(r.totalTokens || 0, l.totalTokens || 0),
+                  callCount: Math.max(r.callCount || 0, l.callCount || 0)
+                };
+              }
+              return r;
+            });
+            localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(merged));
             changed = true;
           }
           if (Array.isArray(data.groqPool) && data.groqPool.length > 0) {
-            localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(data.groqPool));
+            const localPoolStr = localStorage.getItem('thoughtdrop_groq_pool');
+            let localPool = [];
+            try { if (localPoolStr) localPool = JSON.parse(localPoolStr); } catch (_) {}
+            const merged = data.groqPool.map(r => {
+              const l = localPool.find(item => item.id === r.id || item.key === r.key);
+              if (l) {
+                return {
+                  ...r,
+                  promptTokens: Math.max(r.promptTokens || 0, l.promptTokens || 0),
+                  candidatesTokens: Math.max(r.candidatesTokens || 0, l.candidatesTokens || 0),
+                  totalTokens: Math.max(r.totalTokens || 0, l.totalTokens || 0),
+                  callCount: Math.max(r.callCount || 0, l.callCount || 0)
+                };
+              }
+              return r;
+            });
+            localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(merged));
             changed = true;
           }
           if (data.selectedModel) {
@@ -307,3 +340,36 @@ export function onNotesChanged(callback) {
 function notifyNotesChanged() {
   notesListeners.forEach(cb => cb(cachedNotes));
 }
+
+export async function saveAiKeysToFirestore() {
+  const activeUser = getCurrentUser();
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const geminiPoolStr = localStorage.getItem('thoughtdrop_gemini_pool');
+      const groqPoolStr = localStorage.getItem('thoughtdrop_groq_pool');
+      const geminiKey = localStorage.getItem('thoughtdrop_gemini_key') || '';
+      const groqKey = localStorage.getItem('thoughtdrop_groq_key') || '';
+      const selectedModel = localStorage.getItem('thoughtdrop_selected_model') || 'gemini-2.5-flash';
+      const selectedEngine = localStorage.getItem('thoughtdrop_selected_engine') || 'auto';
+
+      let geminiPool = [];
+      let groqPool = [];
+      try { if (geminiPoolStr) geminiPool = JSON.parse(geminiPoolStr); } catch (_) {}
+      try { if (groqPoolStr) groqPool = JSON.parse(groqPoolStr); } catch (_) {}
+
+      const settingsRef = doc(db, 'users', activeUser.uid, 'settings', 'ai_keys');
+      await setDoc(settingsRef, {
+        geminiApiKey: geminiKey,
+        groqApiKey: groqKey,
+        geminiPool: geminiPool,
+        groqPool: groqPool,
+        selectedModel: selectedModel,
+        selectedEngine: selectedEngine,
+        updatedAt: Date.now()
+      }, { merge: true });
+    } catch (err) {
+      console.warn("Failed to push AI keys to Firestore:", err);
+    }
+  }
+}
+window.syncAiKeysToFirestore = saveAiKeysToFirestore;
