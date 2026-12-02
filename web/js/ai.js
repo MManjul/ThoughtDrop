@@ -14,17 +14,22 @@ export function getGeminiKeys() {
     try {
       const pool = JSON.parse(poolStr);
       if (Array.isArray(pool) && pool.length > 0) {
-        return pool.map(item => ({
-          id: item.id || 'gemini_' + Math.random().toString(36).substring(2, 9),
-          key: item.key,
-          label: item.label || 'Gemini Key',
-          isExhausted: Boolean(item.isExhausted),
-          callCount: item.callCount || 0,
-          promptTokens: item.promptTokens || 0,
-          candidatesTokens: item.candidatesTokens || 0,
-          totalTokens: item.totalTokens || 0,
-          lastUsedAt: item.lastUsedAt || 0
-        }));
+        return pool.map(item => {
+          const exhaustedAge = item.lastExhaustedAt ? (Date.now() - item.lastExhaustedAt) : 0;
+          const stillExhausted = Boolean(item.isExhausted) && (!item.lastExhaustedAt || exhaustedAge < 3600000);
+          return {
+            id: item.id || 'gemini_' + Math.random().toString(36).substring(2, 9),
+            key: item.key,
+            label: item.label || 'Gemini Key',
+            isExhausted: stillExhausted,
+            lastExhaustedAt: stillExhausted ? (item.lastExhaustedAt || 0) : 0,
+            callCount: item.callCount || 0,
+            promptTokens: item.promptTokens || 0,
+            candidatesTokens: item.candidatesTokens || 0,
+            totalTokens: item.totalTokens || 0,
+            lastUsedAt: item.lastUsedAt || 0
+          };
+        });
       }
     } catch (_) {}
   }
@@ -52,17 +57,22 @@ export function getGroqKeys() {
     try {
       const pool = JSON.parse(poolStr);
       if (Array.isArray(pool) && pool.length > 0) {
-        return pool.map(item => ({
-          id: item.id || 'groq_' + Math.random().toString(36).substring(2, 9),
-          key: item.key,
-          label: item.label || 'Groq Key',
-          isExhausted: Boolean(item.isExhausted),
-          callCount: item.callCount || 0,
-          promptTokens: item.promptTokens || 0,
-          candidatesTokens: item.candidatesTokens || 0,
-          totalTokens: item.totalTokens || 0,
-          lastUsedAt: item.lastUsedAt || 0
-        }));
+        return pool.map(item => {
+          const exhaustedAge = item.lastExhaustedAt ? (Date.now() - item.lastExhaustedAt) : 0;
+          const stillExhausted = Boolean(item.isExhausted) && (!item.lastExhaustedAt || exhaustedAge < 3600000);
+          return {
+            id: item.id || 'groq_' + Math.random().toString(36).substring(2, 9),
+            key: item.key,
+            label: item.label || 'Groq Key',
+            isExhausted: stillExhausted,
+            lastExhaustedAt: stillExhausted ? (item.lastExhaustedAt || 0) : 0,
+            callCount: item.callCount || 0,
+            promptTokens: item.promptTokens || 0,
+            candidatesTokens: item.candidatesTokens || 0,
+            totalTokens: item.totalTokens || 0,
+            lastUsedAt: item.lastUsedAt || 0
+          };
+        });
       }
     } catch (_) {}
   }
@@ -94,17 +104,17 @@ export function getSelectedEngine() {
 export function markKeyExhausted(provider, keyId) {
   const storageKey = provider === 'groq' ? 'thoughtdrop_groq_pool' : 'thoughtdrop_gemini_pool';
   const pool = provider === 'groq' ? getGroqKeys() : getGeminiKeys();
-  const updated = pool.map(item => (item.id === keyId || item.key === keyId) ? { ...item, isExhausted: true } : item);
+  const updated = pool.map(item => (item.id === keyId || item.key === keyId) ? { ...item, isExhausted: true, lastExhaustedAt: Date.now() } : item);
   localStorage.setItem(storageKey, JSON.stringify(updated));
 }
 
 export function resetExhaustedKeys(provider = 'all') {
   if (provider === 'all' || provider === 'gemini') {
-    const gPool = getGeminiKeys().map(item => ({ ...item, isExhausted: false }));
+    const gPool = getGeminiKeys().map(item => ({ ...item, isExhausted: false, lastExhaustedAt: 0 }));
     localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify(gPool));
   }
   if (provider === 'all' || provider === 'groq') {
-    const groqPool = getGroqKeys().map(item => ({ ...item, isExhausted: false }));
+    const groqPool = getGroqKeys().map(item => ({ ...item, isExhausted: false, lastExhaustedAt: 0 }));
     localStorage.setItem('thoughtdrop_groq_pool', JSON.stringify(groqPool));
   }
 }
@@ -134,11 +144,13 @@ export function recordKeyUsage(provider, keyId, promptTokens, candidatesTokens, 
   localStorage.setItem(storageKey, JSON.stringify(updated));
 
   // Trigger UI update & Firestore sync
-  if (typeof window.onTokenUsageRecorded === 'function') {
-    window.onTokenUsageRecorded(provider, keyId);
-  }
-  if (typeof window.syncAiKeysToFirestore === 'function') {
-    window.syncAiKeysToFirestore();
+  if (typeof window !== 'undefined') {
+    if (typeof window.onTokenUsageRecorded === 'function') {
+      window.onTokenUsageRecorded(provider, keyId);
+    }
+    if (typeof window.syncAiKeysToFirestore === 'function') {
+      window.syncAiKeysToFirestore();
+    }
   }
 }
 
@@ -172,19 +184,44 @@ export function resetTokenStats(provider) {
     candidatesTokens: 0,
     totalTokens: 0,
     callCount: 0,
-    isExhausted: false
+    isExhausted: false,
+    lastExhaustedAt: 0
   }));
   localStorage.setItem(storageKey, JSON.stringify(updated));
-  if (typeof window.syncAiKeysToFirestore === 'function') {
+  if (typeof window !== 'undefined' && typeof window.syncAiKeysToFirestore === 'function') {
     window.syncAiKeysToFirestore();
   }
 }
-window.resetTokenStats = resetTokenStats;
+if (typeof window !== 'undefined') {
+  window.resetTokenStats = resetTokenStats;
+}
+
+/**
+ * Safely extract JSON object even if model wraps it in markdown or extra prose
+ */
+export function extractAndParseJson(rawResponseText) {
+  const cleaned = String(rawResponseText || '{}')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned);
+  } catch (_) {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error("Invalid JSON returned by AI model");
+  }
+}
 
 /**
  * Map aliases / marketing names to actual Google Gemini API endpoints
  */
-function resolveGeminiModelEndpoint(modelName) {
+export function resolveGeminiModelEndpoint(modelName) {
   switch (modelName) {
     case 'gemini-4-hydrogen':
     case 'gemini-4-neon':
@@ -215,7 +252,7 @@ export async function refineTextWithAI(rawText, userCategory = 'Idea') {
   } catch (geminiError) {
     console.warn("Gemini refinement failed:", geminiError);
     if (engine === 'auto') {
-      const groqKeys = getGroqKeys().filter(k => !k.isExhausted);
+      const groqKeys = getGroqKeys();
       if (groqKeys.length > 0) {
         console.log("⚡ Auto-failing over to Groq Cloud (Llama 3)...");
         return await refineWithGroq(rawText, userCategory);
@@ -319,6 +356,8 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
   for (const entry of pool) {
     if (entry.isExhausted) continue;
 
+    let quotaFailuresOnKey = 0;
+
     for (const modelName of modelCandidates) {
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
@@ -332,16 +371,18 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
           const errorData = await response.json().catch(() => ({}));
           const errMsg = errorData.error?.message || `HTTP ${response.status}`;
 
-          // Check if quota exhausted (429 / ResourceExhausted)
+          // Check if quota exhausted (429 / ResourceExhausted) on THIS model; try other models first!
           if (response.status === 429 || errMsg.toLowerCase().includes('quota') || errMsg.toLowerCase().includes('resourceexhausted')) {
-            console.warn(`Gemini key "${entry.label}" quota exhausted. Failing over to next key...`);
-            markKeyExhausted('gemini', entry.id);
-            break; // Break model loop, try next key in pool
+            console.warn(`Model ${modelName} hit quota on "${entry.label}" (${errMsg}). Trying next model...`);
+            quotaFailuresOnKey++;
+            lastError = new Error(errMsg);
+            continue;
           }
 
           // If model not found or deprecated on this endpoint, try next model candidate
           if (response.status === 404 || errMsg.toLowerCase().includes('not found') || errMsg.toLowerCase().includes('no longer available')) {
             console.warn(`Model ${modelName} unavailable (${errMsg}). Trying next candidate...`);
+            lastError = new Error(errMsg);
             continue;
           }
 
@@ -358,18 +399,17 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
         recordKeyUsage('gemini', entry.id, promptTokens, candidatesTokens, totalTokens);
 
         const rawResponseText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        const cleanedJson = rawResponseText
-          .replace(/^```json\s*/i, '')
-          .replace(/^```\s*/i, '')
-          .replace(/```$/i, '')
-          .trim();
-
-        const parsed = JSON.parse(cleanedJson);
+        const parsed = extractAndParseJson(rawResponseText);
         return normalizeParsedResult(parsed, rawText, userCategory);
       } catch (err) {
         lastError = err;
-        // If error is not a model not-found error, try next candidate or key
       }
+    }
+
+    // Only mark key exhausted if every model candidate on this key hit quota
+    if (quotaFailuresOnKey >= modelCandidates.length) {
+      console.warn(`All models exhausted quota on Gemini key "${entry.label}". Marking exhausted.`);
+      markKeyExhausted('gemini', entry.id);
     }
   }
 
@@ -438,7 +478,7 @@ async function refineWithGroq(rawText, userCategory) {
         recordKeyUsage('groq', entry.id, promptTokens, candidatesTokens, totalTokens);
 
         const content = data.choices?.[0]?.message?.content || '{}';
-        const parsed = JSON.parse(content);
+        const parsed = extractAndParseJson(content);
         return normalizeParsedResult(parsed, rawText, userCategory);
       } catch (err) {
         console.warn(`Groq attempt with key ${entry.label} failed:`, err);

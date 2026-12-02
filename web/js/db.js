@@ -234,15 +234,26 @@ function saveLocalNotes() {
   localStorage.setItem('thoughtdrop_local_notes', JSON.stringify(cachedNotes));
 }
 
+export function sanitizeForFirestore(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  const clean = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      clean[k] = v;
+    }
+  }
+  return clean;
+}
+
 export async function saveNote(note, user) {
   const activeUser = user || getCurrentUser();
   const noteId = note.id ? String(note.id) : String(note.createdAt || Date.now());
-  const noteData = {
+  const noteData = sanitizeForFirestore({
     ...note,
     id: noteId,
     createdAt: note.createdAt || Date.now(),
     updatedAt: Date.now()
-  };
+  });
 
   // Ensure Firestore is connected if user is signed in
   if (!db && activeUser && activeUser.isCloud) {
@@ -372,4 +383,6 @@ export async function saveAiKeysToFirestore() {
     }
   }
 }
-window.syncAiKeysToFirestore = saveAiKeysToFirestore;
+if (typeof window !== 'undefined') {
+  window.syncAiKeysToFirestore = saveAiKeysToFirestore;
+}

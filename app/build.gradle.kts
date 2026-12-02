@@ -99,5 +99,6 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.google.android.libraries.identity.googleid)
 
+    testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.ui.tooling)
 }

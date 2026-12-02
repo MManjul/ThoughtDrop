@@ -441,7 +441,9 @@ async function handleRefineNote() {
         openSettingsModal();
       }
     } else {
-      alert("AI Refinement Error: " + err.message);
+      if (confirm("AI Refinement Error: " + err.message + "\n\nWould you like to save this note as Raw so your thought is not lost?")) {
+        await handleSaveRawNote();
+      }
     }
     refineBtn.disabled = false;
     refineBtn.innerHTML = origBtnText;
@@ -453,7 +455,10 @@ async function handleSaveRawNote() {
   const textarea = document.getElementById('capture-textarea');
   const categorySelect = document.getElementById('capture-category');
   const text = textarea?.value.trim();
-  if (!text && !attachedImageBase64) return;
+  if (!text && !attachedImageBase64) {
+    alert("Please write or record a thought before saving.");
+    return;
+  }
 
   stopRecording();
 
@@ -1028,7 +1033,9 @@ async function handleRefineInModal() {
         openSettingsModal();
       }
     } else {
-      alert("Refine Error: " + err.message);
+      if (confirm("Refine Error: " + err.message + "\n\nWould you like to save your edited note without AI?")) {
+        await handleSaveRawInModal();
+      }
     }
     btn.disabled = false;
     btn.innerHTML = origText;
