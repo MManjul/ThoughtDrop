@@ -256,6 +256,14 @@ export async function refineTextWithAI(rawText, userCategory = 'Idea') {
 }
 
 /**
+ * Direct Audio Refinement Entrypoint (when Web Speech API had no live transcript)
+ */
+export async function refineAudioWithAI(audioBase64, mimeType = 'audio/webm', userCategory = 'Idea') {
+  const preferredModel = getSelectedModel();
+  return await refineWithGemini('', userCategory, preferredModel, { base64: audioBase64, mimeType });
+}
+
+/**
  * Shared Refinement Prompt Builder (Includes Today's Date for Calendar Extraction)
  */
 function buildRefinementPrompt(rawText, userCategory) {
@@ -297,7 +305,8 @@ function normalizeParsedResult(parsed, rawText, userCategory) {
   return {
     title: parsed.title || "Refined Thought",
     category: parsed.category || userCategory || "Idea",
-    summary: parsed.summary || rawText,
+    summary: parsed.summary || parsed.transcript || rawText,
+    transcript: parsed.transcript || rawText || '',
     keyPoints: Array.isArray(parsed.keyPoints) ? parsed.keyPoints : [],
     actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
     isCalendarEvent: isCalendarEvent,
@@ -310,9 +319,9 @@ function normalizeParsedResult(parsed, rawText, userCategory) {
 }
 
 /**
- * Gemini Refinement with Multi-Key Rotation, Real Models & Token Tracking
+ * Gemini Refinement with Multi-Key Rotation, Audio Multimodal & Token Tracking
  */
-async function refineWithGemini(rawText, userCategory, preferredModel) {
+async function refineWithGemini(rawText, userCategory, preferredModel, audioAttachment = null) {
   let pool = getGeminiKeys();
   if (pool.length === 0) {
     throw new Error("No Gemini API keys found. Sign into Google (top-right) to sync your keys from your phone, or add a key in Settings (⚙).");
@@ -324,10 +333,22 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
     pool = getGeminiKeys();
   }
 
-  const promptText = buildRefinementPrompt(rawText, userCategory);
+  const promptText = audioAttachment
+    ? `${buildRefinementPrompt('(Listen to the attached voice recording and transcribe it accurately in a "transcript" field)', userCategory)}\nAlso include "transcript": exact word-for-word transcript of what was spoken in the audio.`
+    : buildRefinementPrompt(rawText, userCategory);
+
+  const parts = [{ text: promptText }];
+  if (audioAttachment && audioAttachment.base64) {
+    parts.push({
+      inline_data: {
+        mime_type: audioAttachment.mimeType || 'audio/webm',
+        data: audioAttachment.base64
+      }
+    });
+  }
 
   const requestBody = {
-    contents: [{ parts: [{ text: promptText }] }],
+    contents: [{ parts }],
     generationConfig: {
       temperature: 0.2,
       responseMimeType: "application/json"

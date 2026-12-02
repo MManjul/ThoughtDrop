@@ -5,7 +5,7 @@
 
 import { initAuth, loginWithGoogle, authorizeGoogleCalendar, logout, getCurrentUser, onUserChanged } from './auth.js';
 import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore } from './db.js';
-import { refineTextWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
+import { refineTextWithAI, refineAudioWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
 
@@ -19,6 +19,12 @@ let currentSharingNote = null;
 let recognition = null;
 let isRecording = false;
 let attachedImageBase64 = null;
+let mediaRecorder = null;
+let audioChunks = [];
+let recordedAudioBase64 = null;
+let recordedAudioMimeType = 'audio/webm';
+let baseTextBeforeRecording = '';
+let speechFinalTranscript = '';
 
 // Initialize on DOM Ready
 function initApp() {
@@ -227,7 +233,7 @@ function updateGcalButtonState() {
   }
 }
 
-// Speech Recognition Engine
+// Speech Recognition Engine + MediaRecorder Audio Fallback
 function setupSpeechRecognition() {
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) return null;
@@ -239,56 +245,136 @@ function setupSpeechRecognition() {
     recognition.lang = 'en-US';
 
     recognition.onresult = (event) => {
-      let transcript = '';
-      for (let i = event.resultIndex; i < event.results.length; ++i) {
-        transcript += event.results[i][0].transcript;
+      let finals = '';
+      let interims = '';
+      for (let i = 0; i < event.results.length; ++i) {
+        const piece = event.results[i][0]?.transcript || '';
+        if (event.results[i].isFinal) {
+          finals += piece + ' ';
+        } else {
+          interims += piece;
+        }
       }
+      speechFinalTranscript = finals.trim();
+      const combined = [baseTextBeforeRecording, speechFinalTranscript, interims.trim()]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
       const textarea = document.getElementById('capture-textarea');
-      if (textarea && transcript) {
-        textarea.value = transcript;
+      if (textarea && combined) {
+        textarea.value = combined;
       }
     };
 
-    recognition.onerror = () => {
-      stopRecording();
+    recognition.onerror = (e) => {
+      console.warn('SpeechRecognition error:', e?.error);
+      // Do NOT stop MediaRecorder if Web Speech API fails (e.g., network error); keep recording audio!
+      if (e?.error === 'not-allowed') {
+        stopRecording();
+        alert('Microphone access was denied. Please allow microphone permission in your browser settings.');
+      }
     };
 
     recognition.onend = () => {
-      stopRecording();
+      // Only update UI if MediaRecorder isn't actively recording
+      if (!mediaRecorder || mediaRecorder.state !== 'recording') {
+        isRecording = false;
+        document.getElementById('dock-mic-btn')?.classList.remove('recording');
+        const banner = document.getElementById('recording-active-banner');
+        if (banner) banner.style.display = 'none';
+      }
     };
   } catch (_) {
     recognition = null;
   }
 }
 
-function startRecordingOrCapture() {
+async function startRecordingOrCapture() {
   openCaptureModal("Record Voice Thought");
+  const textarea = document.getElementById('capture-textarea');
+  baseTextBeforeRecording = textarea?.value.trim() || '';
+  speechFinalTranscript = '';
+  recordedAudioBase64 = null;
+  audioChunks = [];
+
   const micBtn = document.getElementById('dock-mic-btn');
   const banner = document.getElementById('recording-active-banner');
 
+  // 1. Start MediaRecorder audio capture (works in every browser & feeds Gemini directly if needed)
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+      recordedAudioMimeType = mimeType;
+      mediaRecorder = new MediaRecorder(stream, { mimeType });
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunks.push(ev.data);
+      };
+      mediaRecorder.start(250);
+      isRecording = true;
+      if (micBtn) micBtn.classList.add('recording');
+      if (banner) banner.style.display = 'flex';
+    } catch (err) {
+      console.warn('MediaRecorder error:', err);
+    }
+  }
+
+  // 2. Also start live SpeechRecognition for real-time text preview
   if (recognition) {
     try {
       recognition.start();
       isRecording = true;
       if (micBtn) micBtn.classList.add('recording');
       if (banner) banner.style.display = 'flex';
-    } catch (_) {
-      isRecording = false;
-    }
-  } else {
-    document.getElementById('capture-textarea')?.focus();
+    } catch (_) {}
+  }
+
+  if (!isRecording) {
+    textarea?.focus();
   }
 }
 
 function stopRecording() {
   isRecording = false;
   if (recognition) {
-    try { recognition.stop(); } catch(_) {}
+    try { recognition.stop(); } catch (_) {}
   }
   const micBtn = document.getElementById('dock-mic-btn');
   const banner = document.getElementById('recording-active-banner');
   if (micBtn) micBtn.classList.remove('recording');
   if (banner) banner.style.display = 'none';
+
+  return new Promise((resolve) => {
+    if (mediaRecorder && mediaRecorder.state === 'recording') {
+      mediaRecorder.onstop = () => {
+        try {
+          mediaRecorder.stream.getTracks().forEach(t => t.stop());
+        } catch (_) {}
+        if (audioChunks.length > 0) {
+          const blob = new Blob(audioChunks, { type: recordedAudioMimeType });
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const dataUrl = reader.result;
+            if (typeof dataUrl === 'string' && dataUrl.includes(',')) {
+              recordedAudioBase64 = dataUrl.split(',')[1];
+            }
+            resolve();
+          };
+          reader.readAsDataURL(blob);
+        } else {
+          resolve();
+        }
+      };
+      try {
+        mediaRecorder.stop();
+      } catch (_) {
+        resolve();
+      }
+    } else {
+      resolve();
+    }
+  });
 }
 
 // Camera / Image Upload for Multimodal OCR
@@ -372,24 +458,29 @@ async function handleRefineNote() {
   const categorySelect = document.getElementById('capture-category');
   const refineBtn = document.getElementById('refine-btn');
 
-  const text = textarea?.value.trim();
-  if (!text && !attachedImageBase64) {
+  // Finalize any active voice recording / MediaRecorder first!
+  await stopRecording();
+
+  const text = textarea?.value.trim() || '';
+  if (!text && !recordedAudioBase64 && !attachedImageBase64) {
     alert("Please speak or write something to refine.");
     return;
   }
-
-  stopRecording();
 
   const origBtnText = refineBtn.innerHTML;
   refineBtn.disabled = true;
   refineBtn.innerHTML = `Refining with Gemini...`;
 
   try {
-    const refined = await refineTextWithAI(text || "Photo Note", categorySelect?.value || 'Idea');
+    const refined = text
+      ? await refineTextWithAI(text, categorySelect?.value || 'Idea')
+      : await refineAudioWithAI(recordedAudioBase64, recordedAudioMimeType, categorySelect?.value || 'Idea');
+
     const newNote = {
       ...refined,
-      transcript: text || '',
+      transcript: refined.transcript || text || '',
       imageBase64: attachedImageBase64 || null,
+      hasAudio: Boolean(recordedAudioBase64),
       calendarSynced: false,
       createdAt: Date.now()
     };
@@ -407,8 +498,9 @@ async function handleRefineNote() {
     const user = getCurrentUser();
     await saveNote(newNote, user);
 
-    textarea.value = '';
+    if (textarea) textarea.value = '';
     attachedImageBase64 = null;
+    recordedAudioBase64 = null;
     const previewContainer = document.getElementById('capture-image-preview-container');
     if (previewContainer) previewContainer.style.display = 'none';
 
@@ -452,26 +544,27 @@ async function handleRefineNote() {
 
 // Quick Capture - Save Raw
 async function handleSaveRawNote() {
+  await stopRecording();
+
   const textarea = document.getElementById('capture-textarea');
   const categorySelect = document.getElementById('capture-category');
-  const text = textarea?.value.trim();
-  if (!text && !attachedImageBase64) {
+  const text = textarea?.value.trim() || '';
+  if (!text && !recordedAudioBase64 && !attachedImageBase64) {
     alert("Please write or record a thought before saving.");
     return;
   }
 
-  stopRecording();
-
   const lines = text ? text.split('\n').filter(l => l.trim().length > 0) : [];
-  const title = lines[0]?.slice(0, 45) || (attachedImageBase64 ? "Photo Note" : "Quick Thought");
+  const title = lines[0]?.slice(0, 45) || (attachedImageBase64 ? "Photo Note" : "Voice Thought");
 
   const newNote = {
     title: title,
     category: categorySelect?.value || "Idea",
-    summary: text || "Photo note captured",
+    summary: text || "Voice / Photo note captured",
     keyPoints: lines.slice(1, 5),
     actionItems: [],
     transcript: text || '',
+    hasAudio: Boolean(recordedAudioBase64),
     imageBase64: attachedImageBase64 || null,
     createdAt: Date.now()
   };
@@ -481,6 +574,7 @@ async function handleSaveRawNote() {
 
   if (textarea) textarea.value = '';
   attachedImageBase64 = null;
+  recordedAudioBase64 = null;
   const previewContainer = document.getElementById('capture-image-preview-container');
   if (previewContainer) previewContainer.style.display = 'none';
   closeCaptureModal();

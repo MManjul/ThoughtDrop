@@ -28,7 +28,8 @@ const {
   resetTokenStats,
   extractAndParseJson,
   resolveGeminiModelEndpoint,
-  refineTextWithAI
+  refineTextWithAI,
+  refineAudioWithAI
 } = await import('../js/ai.js');
 
 const {
@@ -229,6 +230,44 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     assert.equal(result.eventDate, '2026-12-15');
     assert.equal(result.eventType, 'full_day');
     assert.equal(getGroqKeys()[0].totalTokens, 130);
+  });
+
+  test('refineAudioWithAI sends recorded audio inline_data to Gemini when speech-to-text is empty', async () => {
+    localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify([
+      { id: 'k1', key: 'AIzaAudio', label: 'Audio Key', isExhausted: false }
+    ]));
+
+    let capturedBody = null;
+    globalThis.fetch = async (url, opts) => {
+      capturedBody = JSON.parse(opts.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 60, totalTokenCount: 260 },
+          candidates: [{
+            content: {
+              parts: [{
+                text: JSON.stringify({
+                  title: 'Voice Note Transcribed',
+                  category: 'Idea',
+                  summary: 'Gemini transcribed and refined the audio directly.',
+                  transcript: 'Build a voice-first workflow for ThoughtDrop.',
+                  keyPoints: ['Audio multimodal'],
+                  actionItems: []
+                })
+              }]
+            }
+          }]
+        })
+      };
+    };
+
+    const result = await refineAudioWithAI('BASE64AUDIO', 'audio/webm', 'Idea');
+    assert.equal(result.title, 'Voice Note Transcribed');
+    assert.equal(result.transcript, 'Build a voice-first workflow for ThoughtDrop.');
+    assert.equal(capturedBody.contents[0].parts[1].inline_data.mime_type, 'audio/webm');
+    assert.equal(capturedBody.contents[0].parts[1].inline_data.data, 'BASE64AUDIO');
   });
 });
 
