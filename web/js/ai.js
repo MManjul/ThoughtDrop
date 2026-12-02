@@ -342,13 +342,11 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
   };
 
   const primaryTarget = resolveGeminiModelEndpoint(preferredModel);
-  // Prioritized list of real Google Gemini API endpoints
+  // Prioritized list of current Google Gemini API endpoints
   const modelCandidates = [
     primaryTarget,
     'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-1.5-flash',
-    'gemini-1.5-pro'
+    'gemini-2.0-flash'
   ].filter((v, i, a) => a.indexOf(v) === i);
 
   let lastError = null;

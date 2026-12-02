@@ -291,16 +291,12 @@ class GeminiAudioClient {
 
         var lastException: Exception? = null
 
-        // Prioritized Gemini models with Gemini 4 Hydrogen/Neon & Flash sub-second fallbacks
+        // Prioritized current Gemini models
         val validFallbackModels = listOf(
             preferredModel,
-            "gemini-4-hydrogen",
-            "gemini-4-neon",
             "gemini-2.5-flash",
-            "gemini-2.0-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-flash-lite-latest",
-            "gemini-3.5-flash"
+            "gemini-4-neon",
+            "gemini-2.0-flash"
         ).distinct()
 
         while (true) {
