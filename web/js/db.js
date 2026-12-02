@@ -360,7 +360,7 @@ export async function saveAiKeysToFirestore() {
       const groqPoolStr = localStorage.getItem('thoughtdrop_groq_pool');
       const geminiKey = localStorage.getItem('thoughtdrop_gemini_key') || '';
       const groqKey = localStorage.getItem('thoughtdrop_groq_key') || '';
-      const selectedModel = localStorage.getItem('thoughtdrop_selected_model') || 'gemini-2.5-flash';
+      const selectedModel = localStorage.getItem('thoughtdrop_selected_model') || 'gemini-4-hydrogen';
       const selectedEngine = localStorage.getItem('thoughtdrop_selected_engine') || 'auto';
 
       let geminiPool = [];

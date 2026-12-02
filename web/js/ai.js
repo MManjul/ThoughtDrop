@@ -94,7 +94,7 @@ export function getGroqKeys() {
 }
 
 export function getSelectedModel() {
-  return localStorage.getItem('thoughtdrop_selected_model') || 'gemini-2.5-flash';
+  return localStorage.getItem('thoughtdrop_selected_model') || 'gemini-4-hydrogen';
 }
 
 export function getSelectedEngine() {
@@ -219,20 +219,13 @@ export function extractAndParseJson(rawResponseText) {
 }
 
 /**
- * Map aliases / marketing names to actual Google Gemini API endpoints
+ * Resolve model name (defaults to gemini-4-hydrogen)
  */
 export function resolveGeminiModelEndpoint(modelName) {
-  switch (modelName) {
-    case 'gemini-4-hydrogen':
-    case 'gemini-4-neon':
-      return 'gemini-2.5-flash';
-    case 'gemini-3.8-flash':
-      return 'gemini-2.0-flash';
-    case 'gemini-3.5-flash-lite':
-      return 'gemini-1.5-flash';
-    default:
-      return modelName || 'gemini-2.5-flash';
+  if (!modelName || modelName === 'gemini-2.5-flash' || modelName === 'gemini-2.0-flash') {
+    return 'gemini-4-hydrogen';
   }
+  return modelName;
 }
 
 /**
@@ -342,11 +335,12 @@ async function refineWithGemini(rawText, userCategory, preferredModel) {
   };
 
   const primaryTarget = resolveGeminiModelEndpoint(preferredModel);
-  // Prioritized list of current Google Gemini API endpoints
+  // Prioritized list of current Gemini models (Hydrogen, Neon, Flash Lite)
   const modelCandidates = [
     primaryTarget,
-    'gemini-2.5-flash',
-    'gemini-2.0-flash'
+    'gemini-4-hydrogen',
+    'gemini-4-neon',
+    'gemini-3.5-flash-lite'
   ].filter((v, i, a) => a.indexOf(v) === i);
 
   let lastError = null;

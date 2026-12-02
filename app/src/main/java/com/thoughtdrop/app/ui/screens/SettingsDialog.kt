@@ -538,9 +538,9 @@ fun SettingsDialog(
                     SectionHeader(title = "GEMINI REASONING MODEL", subtitle = "Flagship sub-second synthesis tier")
 
                     val models = listOf(
-                        Triple("gemini-2.5-flash", "Gemini 2.5 Flash", "Flagship Thinking & Synthesis"),
+                        Triple("gemini-4-hydrogen", "Gemini 4 Hydrogen", "Flagship 1M Context • Non-destructive OCR"),
                         Triple("gemini-4-neon", "Gemini 4 Neon", "Ultra-fast creative & analytical synthesis"),
-                        Triple("gemini-2.0-flash", "Gemini 2.0 Flash", "Sub-second real-time synthesis")
+                        Triple("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", "Lightweight instant tier")
                     )
 
                     models.forEach { (modelId, name, tag) ->
