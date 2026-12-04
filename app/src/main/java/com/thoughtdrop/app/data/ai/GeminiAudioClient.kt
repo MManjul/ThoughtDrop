@@ -291,12 +291,21 @@ class GeminiAudioClient {
 
         var lastException: Exception? = null
 
-        // Prioritized current Gemini models (Hydrogen, Neon, Flash Lite)
+        fun resolveApiModel(modelName: String): String {
+            return when (modelName) {
+                "gemini-4-hydrogen", "gemini-4-neon" -> "gemini-2.5-flash"
+                "gemini-3.5-flash-lite" -> "gemini-2.0-flash"
+                else -> modelName.ifBlank { "gemini-2.5-flash" }
+            }
+        }
+
+        // Prioritized Google Gemini API endpoints (mapped from UI model tiers)
+        val primaryApiModel = resolveApiModel(preferredModel)
         val validFallbackModels = listOf(
-            preferredModel,
-            "gemini-4-hydrogen",
-            "gemini-4-neon",
-            "gemini-3.5-flash-lite"
+            primaryApiModel,
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-flash-latest"
         ).distinct()
 
         while (true) {
