@@ -306,6 +306,17 @@ describe('ThoughtDrop Google Calendar Sync & Payload Tests', () => {
     });
     assert.equal(fullDayPayload.start.date, '2026-12-31');
     assert.equal(fullDayPayload.end.date, '2027-01-01');
+    assert.equal(fullDayPayload.recurrence, undefined);
+
+    const recurringPayload = buildCalendarEventPayload({
+      eventDate: '2026-12-11',
+      eventTime: '08:00',
+      eventType: 'early_morning',
+      eventTitle: 'Weekly Friday Review',
+      eventDescription: 'Review weekly goals every Friday',
+      recurrenceRule: 'RRULE:FREQ=WEEKLY;BYDAY=FR'
+    });
+    assert.deepEqual(recurringPayload.recurrence, ['RRULE:FREQ=WEEKLY;BYDAY=FR']);
   });
 
   test('builds valid Google Calendar fallback URLs', () => {

@@ -213,6 +213,13 @@ class CalendarManager(private val context: Context) {
                 })
             }
         }
+
+        if (!note.recurrenceRule.isNullOrBlank()) {
+            val rawRule = note.recurrenceRule.trim()
+            val normalizedRule = if (rawRule.startsWith("RRULE:", ignoreCase = true)) rawRule else "RRULE:$rawRule"
+            root.add("recurrence", JsonArray().apply { add(normalizedRule) })
+        }
+
         return root
     }
 
@@ -228,6 +235,10 @@ class CalendarManager(private val context: Context) {
             data = CalendarContract.Events.CONTENT_URI
             putExtra(CalendarContract.Events.TITLE, note.title)
             putExtra(CalendarContract.Events.DESCRIPTION, "${note.summary}\n\n${note.transcript}".trim())
+            if (!note.recurrenceRule.isNullOrBlank()) {
+                val rruleValue = note.recurrenceRule.trim().removePrefix("RRULE:").removePrefix("rrule:")
+                putExtra(CalendarContract.Events.RRULE, rruleValue)
+            }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 

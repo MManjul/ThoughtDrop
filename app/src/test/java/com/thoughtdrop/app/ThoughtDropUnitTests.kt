@@ -64,7 +64,9 @@ class ThoughtDropUnitTests {
               "eventTime": null,
               "eventType": "full_day",
               "eventTitle": "Mom's Birthday",
-              "eventDescription": "All day birthday celebration"
+              "eventDescription": "All day birthday celebration",
+              "recurrenceRule": "RRULE:FREQ=YEARLY",
+              "recurrenceLabel": "Every Year"
             }
         """.trimIndent()
 
@@ -75,6 +77,8 @@ class ThoughtDropUnitTests {
         assertEquals("full_day", parsed.eventType)
         assertEquals("Mom's Birthday", parsed.eventTitle)
         assertEquals("All day birthday celebration", parsed.eventDescription)
+        assertEquals("RRULE:FREQ=YEARLY", parsed.recurrenceRule)
+        assertEquals("Every Year", parsed.recurrenceLabel)
     }
 
     @Test

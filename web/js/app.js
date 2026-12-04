@@ -855,6 +855,7 @@ function renderImportantDatesSection() {
               <div style="display: flex; gap: 6px; align-items: center; flex-wrap: wrap;">
                 <span class="countdown-pill">${countdownLabel}</span>
                 <span class="date-chip" style="padding: 2px 8px; font-size: 10px;">${timeBadge}</span>
+                ${note.recurrenceRule ? `<span class="countdown-pill" style="background: rgba(16, 185, 129, 0.18); color: #6ee7b7;">🔁 ${escapeHtml(note.recurrenceLabel || 'Recurring')}</span>` : ''}
               </div>
               <button class="icon-btn-round" title="Delete Date" onclick="event.stopPropagation(); deleteImportantDate('${note.id}')">🗑️</button>
             </div>

@@ -154,6 +154,8 @@ class FirebaseSyncManager private constructor() {
                             val eventType = data["eventType"] as? String
                             val calendarEventId = data["calendarEventId"] as? String
                             val calendarSynced = data["calendarSynced"] as? Boolean ?: false
+                            val recurrenceRule = data["recurrenceRule"] as? String
+                            val recurrenceLabel = data["recurrenceLabel"] as? String
 
                             @Suppress("UNCHECKED_CAST")
                             val keyPointsList = data["keyPoints"] as? List<String> ?: emptyList()
@@ -184,7 +186,9 @@ class FirebaseSyncManager private constructor() {
                                     eventTime = eventTime,
                                     eventType = eventType,
                                     calendarEventId = calendarEventId,
-                                    calendarSynced = calendarSynced
+                                    calendarSynced = calendarSynced,
+                                    recurrenceRule = recurrenceRule,
+                                    recurrenceLabel = recurrenceLabel
                                 )
                                 noteDao.insertNote(newNote)
                             } else {
@@ -202,7 +206,9 @@ class FirebaseSyncManager private constructor() {
                                     eventTime = eventTime ?: existingNote.eventTime,
                                     eventType = eventType ?: existingNote.eventType,
                                     calendarEventId = calendarEventId ?: existingNote.calendarEventId,
-                                    calendarSynced = calendarSynced || existingNote.calendarSynced
+                                    calendarSynced = calendarSynced || existingNote.calendarSynced,
+                                    recurrenceRule = recurrenceRule ?: existingNote.recurrenceRule,
+                                    recurrenceLabel = recurrenceLabel ?: existingNote.recurrenceLabel
                                 )
                                 noteDao.updateNote(updated)
                             }
@@ -361,7 +367,9 @@ class FirebaseSyncManager private constructor() {
                 "eventTime" to note.eventTime,
                 "eventType" to note.eventType,
                 "calendarEventId" to note.calendarEventId,
-                "calendarSynced" to note.calendarSynced
+                "calendarSynced" to note.calendarSynced,
+                "recurrenceRule" to note.recurrenceRule,
+                "recurrenceLabel" to note.recurrenceLabel
             )
 
             docRef.set(data, SetOptions.merge()).await()

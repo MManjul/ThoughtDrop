@@ -35,7 +35,9 @@ data class ParsedNoteResult(
     @SerializedName("eventTime") val eventTime: String? = null,
     @SerializedName("eventType") val eventType: String? = null,
     @SerializedName("eventTitle") val eventTitle: String? = null,
-    @SerializedName("eventDescription") val eventDescription: String? = null
+    @SerializedName("eventDescription") val eventDescription: String? = null,
+    @SerializedName("recurrenceRule") val recurrenceRule: String? = null,
+    @SerializedName("recurrenceLabel") val recurrenceLabel: String? = null
 )
 
 class GeminiAudioClient {
@@ -84,6 +86,8 @@ class GeminiAudioClient {
             - "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, or meetings needing an 8:00 AM alert. Null if isCalendarEvent is false.
             - "eventTitle": crisp, clean title for the Google Calendar event if isCalendarEvent is true, otherwise null.
             - "eventDescription": refined, clear message for the Google Calendar event description if isCalendarEvent is true, otherwise null.
+            - "recurrenceRule": RFC 5545 RRULE string if the user asks for a repeating/recurring reminder (e.g. "RRULE:FREQ=WEEKLY;BYDAY=FR" for every Friday, "RRULE:FREQ=DAILY" for every day, "RRULE:FREQ=MONTHLY;BYMONTHDAY=1" for 1st of every month, "RRULE:FREQ=YEARLY" for annual birthdays), otherwise null.
+            - "recurrenceLabel": short human-readable repeat label (e.g. "Every Friday", "Daily", "Monthly", "Yearly") if recurrenceRule is present, otherwise null.
             
             Return ONLY raw valid JSON matching this schema. No markdown wrapping.
         """.trimIndent()

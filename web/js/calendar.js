@@ -83,9 +83,10 @@ export function buildCalendarEventPayload(note) {
   const description = note.eventDescription || note.summary || note.transcript || '';
   const timeZone = getLocalTimeZone();
 
+  let payload;
   if (eventType === 'full_day') {
     const nextDay = addOneDay(eventDate);
-    return {
+    payload = {
       summary: title,
       description: `${description}\n\n— Added via ThoughtDrop AI`,
       start: { date: eventDate },
@@ -94,11 +95,9 @@ export function buildCalendarEventPayload(note) {
         useDefault: true
       }
     };
-  }
-
-  if (eventType === 'timed' && eventTime) {
+  } else if (eventType === 'timed' && eventTime) {
     const { endDate, endTime } = addOneHourToTime(eventDate, eventTime);
-    return {
+    payload = {
       summary: title,
       description: `${description}\n\n— Added via ThoughtDrop AI`,
       start: {
@@ -117,27 +116,33 @@ export function buildCalendarEventPayload(note) {
         ]
       }
     };
+  } else {
+    // Default: Early Morning (8:00 AM - 8:30 AM)
+    payload = {
+      summary: title,
+      description: `${description}\n\n— Added via ThoughtDrop AI`,
+      start: {
+        dateTime: formatOffsetIso(eventDate, '08:00'),
+        timeZone
+      },
+      end: {
+        dateTime: formatOffsetIso(eventDate, '08:30'),
+        timeZone
+      },
+      reminders: {
+        useDefault: false,
+        overrides: [
+          { method: 'popup', minutes: 0 }
+        ]
+      }
+    };
   }
 
-  // Default: Early Morning (8:00 AM - 8:30 AM)
-  return {
-    summary: title,
-    description: `${description}\n\n— Added via ThoughtDrop AI`,
-    start: {
-      dateTime: formatOffsetIso(eventDate, '08:00'),
-      timeZone
-    },
-    end: {
-      dateTime: formatOffsetIso(eventDate, '08:30'),
-      timeZone
-    },
-    reminders: {
-      useDefault: false,
-      overrides: [
-        { method: 'popup', minutes: 0 }
-      ]
-    }
-  };
+  if (note.recurrenceRule) {
+    const rrule = String(note.recurrenceRule).trim();
+    payload.recurrence = [rrule.toUpperCase().startsWith('RRULE:') ? rrule : `RRULE:${rrule}`];
+  }
+  return payload;
 }
 
 /**
@@ -168,7 +173,11 @@ export function buildGoogleCalendarUrl(note) {
     datesParam = `${compactDate}T080000/${compactDate}T083000`;
   }
 
-  return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${datesParam}&details=${details}`;
+  let url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${datesParam}&details=${details}`;
+  if (note.recurrenceRule) {
+    url += `&recur=${encodeURIComponent(note.recurrenceRule)}`;
+  }
+  return url;
 }
 
 /**

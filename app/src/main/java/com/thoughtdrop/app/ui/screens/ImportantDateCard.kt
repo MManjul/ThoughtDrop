@@ -153,6 +153,20 @@ fun ImportantDateCard(
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
                                 )
                             }
+                            if (!note.recurrenceRule.isNullOrBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0x2610B981)
+                                ) {
+                                    Text(
+                                        text = "🔁 ${note.recurrenceLabel ?: "Recurring"}",
+                                        color = Color(0xFF6EE7B7),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.5.dp)
+                                    )
+                                }
+                            }
                         }
 
                         // Delete button

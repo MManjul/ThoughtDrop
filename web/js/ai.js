@@ -300,6 +300,8 @@ Return JSON with EXACTLY these fields:
 - "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, errands, or meetings that need an 8:00 AM alert. Null if isCalendarEvent is false.
 - "eventTitle": crisp, clean title for the Google Calendar event if isCalendarEvent is true, otherwise null.
 - "eventDescription": refined, clear message for the Google Calendar event description if isCalendarEvent is true, otherwise null.
+- "recurrenceRule": RFC 5545 RRULE string if the user asks for a repeating/recurring reminder (e.g. "RRULE:FREQ=WEEKLY;BYDAY=FR" for every Friday, "RRULE:FREQ=DAILY" for every day, "RRULE:FREQ=MONTHLY;BYMONTHDAY=1" for 1st of every month, "RRULE:FREQ=YEARLY" for annual birthdays/anniversaries), otherwise null.
+- "recurrenceLabel": short human-readable repeat label (e.g. "Every Friday", "Daily", "Monthly", "Yearly") if recurrenceRule is present, otherwise null.
 
 Return ONLY raw valid JSON matching this schema. No markdown code blocks, no backticks, no extra text.
 `.trim();
@@ -307,6 +309,10 @@ Return ONLY raw valid JSON matching this schema. No markdown code blocks, no bac
 
 function normalizeParsedResult(parsed, rawText, userCategory) {
   const isCalendarEvent = Boolean(parsed.isCalendarEvent && parsed.eventDate);
+  let rrule = isCalendarEvent && parsed.recurrenceRule ? String(parsed.recurrenceRule).trim() : null;
+  if (rrule && !rrule.toUpperCase().startsWith('RRULE:')) {
+    rrule = 'RRULE:' + rrule;
+  }
   return {
     title: parsed.title || "Refined Thought",
     category: parsed.category || userCategory || "Idea",
@@ -319,7 +325,9 @@ function normalizeParsedResult(parsed, rawText, userCategory) {
     eventTime: isCalendarEvent ? (parsed.eventTime || null) : null,
     eventType: isCalendarEvent ? (parsed.eventType || (parsed.eventTime ? 'timed' : 'early_morning')) : null,
     eventTitle: isCalendarEvent ? (parsed.eventTitle || parsed.title || 'Important Date') : null,
-    eventDescription: isCalendarEvent ? (parsed.eventDescription || parsed.summary || rawText) : null
+    eventDescription: isCalendarEvent ? (parsed.eventDescription || parsed.summary || rawText) : null,
+    recurrenceRule: rrule,
+    recurrenceLabel: isCalendarEvent && rrule ? (parsed.recurrenceLabel || 'Recurring') : null
   };
 }
 

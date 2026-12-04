@@ -34,7 +34,9 @@ data class NoteEntity(
     val eventTime: String? = null,
     val eventType: String? = null,
     val calendarEventId: String? = null,
-    val calendarSynced: Boolean = false
+    val calendarSynced: Boolean = false,
+    val recurrenceRule: String? = null,
+    val recurrenceLabel: String? = null
 ) {
     fun getKeyPoints(): List<String> {
         return try {

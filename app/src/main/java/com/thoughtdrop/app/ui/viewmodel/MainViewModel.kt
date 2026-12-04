@@ -229,7 +229,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         createdAt = now,
                         eventDate = if (isCal) parsed.eventDate else null,
                         eventTime = if (isCal) parsed.eventTime else null,
-                        eventType = if (isCal) (parsed.eventType ?: if (!parsed.eventTime.isNullOrBlank()) "timed" else "early_morning") else null
+                        eventType = if (isCal) (parsed.eventType ?: if (!parsed.eventTime.isNullOrBlank()) "timed" else "early_morning") else null,
+                        recurrenceRule = if (isCal && !parsed.recurrenceRule.isNullOrBlank()) parsed.recurrenceRule else null,
+                        recurrenceLabel = if (isCal && !parsed.recurrenceRule.isNullOrBlank()) (parsed.recurrenceLabel ?: "Recurring") else null
                     )
                     val newId = noteDao.insertNote(note)
                     val finalId = if (newId > 0) newId else now
