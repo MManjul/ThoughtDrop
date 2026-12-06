@@ -19,9 +19,8 @@ import {
 let allHealthEntries = [];
 let activeHealthFilter = 'all';
 let activeChartRange = '30d'; // '7d' | '30d' | 'all'
-let pendingDraft = null;
-let pendingAttachmentPreview = null;
-let pendingFile = null;
+let pendingDrafts = [];
+let pendingFiles = []; // Array of File objects (supports multiple PDFs & photos)
 
 function esc(str) {
   return String(str || '')
@@ -423,24 +422,30 @@ function renderHealthDashboard() {
     </div>
 
     <div class="health-capture-card">
-      <input type="file" id="health-file-input" accept="image/*,application/pdf,.pdf" style="display:none;">
+      <input type="file" id="health-file-input" accept="image/*,application/pdf,.pdf" multiple style="display:none;">
       <div class="health-capture-controls">
         <button class="health-upload-btn" id="health-upload-btn" type="button">
-          📎 Upload Photo / Lab PDF
+          📎 Upload Photos / Lab PDFs
         </button>
         <input type="text" id="health-quick-input" class="health-quick-input"
           placeholder="Or type: e.g. Fasting 110, PP 145, HbA1c 6.4 or BP 122/78..." autocomplete="off">
         <button class="tap-orb-btn" id="health-analyze-btn" type="button" style="padding: 10px 18px; font-size: 12.5px;">
-          ✦ Analyze &amp; Log
+          ✦ Analyze &amp; Log${pendingFiles.length > 1 ? ` (${pendingFiles.length})` : ''}
         </button>
       </div>
-      <div id="health-selected-file-chip" class="health-file-chip" style="display: ${pendingFile ? 'inline-flex' : 'none'};">
-        <span>📄 ${esc(pendingFile?.name || '')}</span>
-        <button type="button" id="health-clear-file-btn">✕</button>
-      </div>
+      ${pendingFiles.length > 0 ? `
+        <div class="health-files-chip-row" style="display:flex; flex-wrap:wrap; gap:6px; margin-top:10px;">
+          ${pendingFiles.map((f, idx) => `
+            <span class="health-file-chip" style="margin-top:0;">
+              <span>📄 ${esc(f.name)}</span>
+              <button type="button" data-remove-file="${idx}">✕</button>
+            </span>
+          `).join('')}
+        </div>
+      ` : ''}
     </div>
 
-    ${pendingDraft ? renderDraftEditor(pendingDraft) : ''}
+    ${pendingDrafts.length > 0 ? renderDraftsEditor(pendingDrafts) : ''}
 
     <div class="health-kpi-grid">
       <div class="health-kpi-card">
@@ -549,44 +554,43 @@ function renderHealthDashboard() {
   bindHealthDomEvents();
 }
 
-function renderDraftEditor(draft) {
+function renderDraftsEditor(drafts) {
   return `
     <div class="health-draft-card">
       <div class="health-draft-header">
-        <strong>✦ AI Extracted Preview — Verify &amp; Save</strong>
+        <strong>✦ AI Extracted ${drafts.length} ${drafts.length === 1 ? 'Entry' : 'Entries'} — Verify &amp; Save</strong>
         <button type="button" id="draft-cancel-btn" class="health-draft-close">✕</button>
       </div>
-      <div class="health-draft-grid">
-        ${pendingAttachmentPreview ? `<img src="${pendingAttachmentPreview}" class="health-draft-thumb" alt="Attachment preview">` : ''}
-        <div class="health-draft-fields">
+      ${drafts.map((draft, idx) => `
+        <div class="health-draft-fields" style="padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08);">
           <div class="health-field-row">
-            <label>Title <input type="text" id="draft-title" value="${esc(draft.title)}"></label>
-            <label>Date <input type="date" id="draft-date" value="${esc(draft.dateStr)}"></label>
+            <label>Title <input type="text" id="draft-title-${idx}" value="${esc(draft.title)}"></label>
+            <label>Date <input type="date" id="draft-date-${idx}" value="${esc(draft.dateStr)}"></label>
             <label>Type
-              <select id="draft-type">
+              <select id="draft-type-${idx}">
                 ${['sugar', 'bp', 'lab', 'prescription', 'vitals'].map(t => `<option value="${t}" ${draft.entryType === t ? 'selected' : ''}>${t.toUpperCase()}</option>`).join('')}
               </select>
             </label>
           </div>
           <div class="health-field-row">
-            <label>Fasting (mg/dL) <input type="number" id="draft-fasting" value="${draft.fastingMgDl ?? ''}"></label>
-            <label>PP (mg/dL) <input type="number" id="draft-pp" value="${draft.ppMgDl ?? ''}"></label>
-            <label>Other Sugar <input type="number" id="draft-sugar" value="${draft.sugarMgDl ?? ''}"></label>
-            <label>HbA1c (%) <input type="number" step="0.1" id="draft-hba1c" value="${draft.hba1c ?? ''}"></label>
+            <label>Fasting (mg/dL) <input type="number" id="draft-fasting-${idx}" value="${draft.fastingMgDl ?? ''}"></label>
+            <label>PP (mg/dL) <input type="number" id="draft-pp-${idx}" value="${draft.ppMgDl ?? ''}"></label>
+            <label>Other Sugar <input type="number" id="draft-sugar-${idx}" value="${draft.sugarMgDl ?? ''}"></label>
+            <label>HbA1c (%) <input type="number" step="0.1" id="draft-hba1c-${idx}" value="${draft.hba1c ?? ''}"></label>
           </div>
           <div class="health-field-row">
-            <label>Systolic <input type="number" id="draft-sys" value="${draft.systolic ?? ''}"></label>
-            <label>Diastolic <input type="number" id="draft-dia" value="${draft.diastolic ?? ''}"></label>
-            <label>Pulse <input type="number" id="draft-pulse" value="${draft.pulse ?? ''}"></label>
-            <label>Doctor / Lab <input type="text" id="draft-provider" value="${esc(draft.providerName)}"></label>
+            <label>Systolic <input type="number" id="draft-sys-${idx}" value="${draft.systolic ?? ''}"></label>
+            <label>Diastolic <input type="number" id="draft-dia-${idx}" value="${draft.diastolic ?? ''}"></label>
+            <label>Pulse <input type="number" id="draft-pulse-${idx}" value="${draft.pulse ?? ''}"></label>
+            <label>Doctor / Lab <input type="text" id="draft-provider-${idx}" value="${esc(draft.providerName)}"></label>
           </div>
           <label class="health-summary-label">Summary
-            <textarea id="draft-summary" rows="2">${esc(draft.summary)}</textarea>
+            <textarea id="draft-summary-${idx}" rows="2">${esc(draft.summary)}</textarea>
           </label>
         </div>
-      </div>
+      `).join('')}
       <div class="health-draft-actions">
-        <button type="button" class="tap-orb-btn" id="draft-save-btn">✓ Save to Health History</button>
+        <button type="button" class="tap-orb-btn" id="draft-save-btn">✓ Save ${drafts.length > 1 ? `All (${drafts.length})` : ''} to Health History</button>
       </div>
     </div>
   `;
@@ -646,46 +650,49 @@ function bindHealthDomEvents() {
   });
 
   document.getElementById('health-file-input')?.addEventListener('change', (ev) => {
-    const file = ev.target.files?.[0];
-    if (file) {
-      pendingFile = file;
-      const chip = document.getElementById('health-selected-file-chip');
-      if (chip) {
-        chip.style.display = 'inline-flex';
-        chip.querySelector('span').textContent = `📄 ${file.name}`;
-      }
+    const chosen = Array.from(ev.target.files || []);
+    if (chosen.length > 0) {
+      pendingFiles = [...pendingFiles, ...chosen];
+      renderHealthDashboard();
     }
   });
 
-  document.getElementById('health-clear-file-btn')?.addEventListener('click', () => {
-    pendingFile = null;
-    pendingAttachmentPreview = null;
-    const inp = document.getElementById('health-file-input');
-    if (inp) inp.value = '';
-    const chip = document.getElementById('health-selected-file-chip');
-    if (chip) chip.style.display = 'none';
+  document.querySelectorAll('[data-remove-file]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.removeFile);
+      pendingFiles = pendingFiles.filter((_, i) => i !== idx);
+      renderHealthDashboard();
+    });
   });
 
   document.getElementById('health-analyze-btn')?.addEventListener('click', async () => {
     const btn = document.getElementById('health-analyze-btn');
     const textInput = document.getElementById('health-quick-input')?.value?.trim() || '';
-    if (!pendingFile && !textInput) {
-      alert('Please upload a photo/PDF or type a quick reading (e.g. "Fasting sugar 114").');
+    if (pendingFiles.length === 0 && !textInput) {
+      alert('Please upload one or more photos/PDFs or type a quick reading.');
       return;
     }
     btn.disabled = true;
     btn.textContent = 'Analyzing…';
     try {
-      let fileBase64 = null;
-      let mimeType = null;
-      if (pendingFile) {
-        fileBase64 = await fileToBase64(pendingFile);
-        mimeType = pendingFile.name.toLowerCase().endsWith('.pdf')
+      const encodedFiles = [];
+      let firstPreview = null;
+      for (const f of pendingFiles) {
+        const base64 = await fileToBase64(f);
+        const mimeType = f.name.toLowerCase().endsWith('.pdf')
           ? 'application/pdf'
-          : (pendingFile.type || 'image/jpeg');
-        pendingAttachmentPreview = await makeCompressedThumbnail(pendingFile);
+          : (f.type || 'image/jpeg');
+        if (!firstPreview) {
+          firstPreview = await makeCompressedThumbnail(f);
+        }
+        encodedFiles.push({ base64, mimeType, fileName: f.name });
       }
-      pendingDraft = await analyzeHealthDocument({ fileBase64, mimeType, textInput });
+      const results = await analyzeHealthDocument({ files: encodedFiles, textInput });
+      pendingDrafts = results.map((r, i) => ({
+        ...r,
+        attachmentPreview: i === 0 ? firstPreview : null,
+        attachmentName: pendingFiles[i]?.name || pendingFiles[0]?.name || null
+      }));
       renderHealthDashboard();
     } catch (err) {
       alert(`Analysis failed: ${err.message}`);
@@ -698,46 +705,45 @@ function bindHealthDomEvents() {
   });
 
   document.getElementById('draft-cancel-btn')?.addEventListener('click', () => {
-    pendingDraft = null;
-    pendingAttachmentPreview = null;
-    pendingFile = null;
+    pendingDrafts = [];
+    pendingFiles = [];
     renderHealthDashboard();
   });
 
   document.getElementById('draft-save-btn')?.addEventListener('click', async () => {
-    if (!pendingDraft) return;
-    const fastingVal = Number(document.getElementById('draft-fasting')?.value);
-    const ppVal = Number(document.getElementById('draft-pp')?.value);
-    const sugarVal = Number(document.getElementById('draft-sugar')?.value);
-    const sysVal = Number(document.getElementById('draft-sys')?.value);
-    const diaVal = Number(document.getElementById('draft-dia')?.value);
-    const pulseVal = Number(document.getElementById('draft-pulse')?.value);
-    const hba1cVal = Number(document.getElementById('draft-hba1c')?.value);
-    const dateStr = document.getElementById('draft-date')?.value || pendingDraft.dateStr;
+    if (pendingDrafts.length === 0) return;
+    for (let idx = 0; idx < pendingDrafts.length; idx++) {
+      const draft = pendingDrafts[idx];
+      const fastingVal = Number(document.getElementById(`draft-fasting-${idx}`)?.value);
+      const ppVal = Number(document.getElementById(`draft-pp-${idx}`)?.value);
+      const sugarVal = Number(document.getElementById(`draft-sugar-${idx}`)?.value);
+      const sysVal = Number(document.getElementById(`draft-sys-${idx}`)?.value);
+      const diaVal = Number(document.getElementById(`draft-dia-${idx}`)?.value);
+      const pulseVal = Number(document.getElementById(`draft-pulse-${idx}`)?.value);
+      const hba1cVal = Number(document.getElementById(`draft-hba1c-${idx}`)?.value);
+      const dateStr = document.getElementById(`draft-date-${idx}`)?.value || draft.dateStr;
 
-    const entry = {
-      ...pendingDraft,
-      title: document.getElementById('draft-title')?.value?.trim() || pendingDraft.title,
-      dateStr,
-      entryType: document.getElementById('draft-type')?.value || pendingDraft.entryType,
-      fastingMgDl: fastingVal > 0 ? fastingVal : null,
-      ppMgDl: ppVal > 0 ? ppVal : null,
-      sugarMgDl: sugarVal > 0 ? sugarVal : (fastingVal > 0 ? fastingVal : (ppVal > 0 ? ppVal : null)),
-      systolic: sysVal > 0 ? sysVal : null,
-      diastolic: diaVal > 0 ? diaVal : null,
-      pulse: pulseVal > 0 ? pulseVal : null,
-      hba1c: hba1cVal > 0 ? hba1cVal : null,
-      providerName: document.getElementById('draft-provider')?.value?.trim() || '',
-      summary: document.getElementById('draft-summary')?.value?.trim() || '',
-      attachmentPreview: pendingAttachmentPreview || null,
-      attachmentName: pendingFile?.name || null,
-      recordedAt: new Date(`${dateStr}T${pendingDraft.timeStr || '09:00'}:00`).getTime() || Date.now()
-    };
-
-    await saveHealthEntry(entry);
-    pendingDraft = null;
-    pendingAttachmentPreview = null;
-    pendingFile = null;
+      const entry = {
+        ...draft,
+        id: String(Date.now() + idx),
+        title: document.getElementById(`draft-title-${idx}`)?.value?.trim() || draft.title,
+        dateStr,
+        entryType: document.getElementById(`draft-type-${idx}`)?.value || draft.entryType,
+        fastingMgDl: fastingVal > 0 ? fastingVal : null,
+        ppMgDl: ppVal > 0 ? ppVal : null,
+        sugarMgDl: sugarVal > 0 ? sugarVal : (fastingVal > 0 ? fastingVal : (ppVal > 0 ? ppVal : null)),
+        systolic: sysVal > 0 ? sysVal : null,
+        diastolic: diaVal > 0 ? diaVal : null,
+        pulse: pulseVal > 0 ? pulseVal : null,
+        hba1c: hba1cVal > 0 ? hba1cVal : null,
+        providerName: document.getElementById(`draft-provider-${idx}`)?.value?.trim() || '',
+        summary: document.getElementById(`draft-summary-${idx}`)?.value?.trim() || '',
+        recordedAt: (new Date(`${dateStr}T${draft.timeStr || '09:00'}:00`).getTime() || Date.now()) + idx
+      };
+      await saveHealthEntry(entry);
+    }
+    pendingDrafts = [];
+    pendingFiles = [];
     renderHealthDashboard();
   });
 

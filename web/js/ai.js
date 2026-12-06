@@ -583,10 +583,10 @@ Return ONLY a raw JSON object with key "results": [ { "id": "...", "category": "
 }
 
 /**
- * Analyze a Health Document (Glucometer photo, BP monitor photo, Lab Report PDF/photo,
- * Prescription photo, or quick text/voice note) using Gemini Multimodal.
+ * Analyze one or multiple Health Documents (PDFs, photos, or text) in a SINGLE token-efficient Gemini request.
+ * Returns an array of normalized HealthEntry objects.
  */
-export async function analyzeHealthDocument({ fileBase64 = null, mimeType = null, textInput = '' } = {}) {
+export async function analyzeHealthDocument({ files = [], fileBase64 = null, mimeType = null, textInput = '' } = {}) {
   let pool = getGeminiKeys();
   if (pool.length === 0) {
     throw new Error("No Gemini API keys found. Add a Gemini key in Settings (⚙) or sign in to sync keys.");
@@ -596,52 +596,44 @@ export async function analyzeHealthDocument({ fileBase64 = null, mimeType = null
     pool = getGeminiKeys();
   }
 
+  const allFiles = Array.isArray(files) && files.length > 0
+    ? files
+    : (fileBase64 && mimeType ? [{ base64: fileBase64, mimeType }] : []);
+
   const todayIso = new Date().toISOString().slice(0, 10);
   const nowTime = new Date().toTimeString().slice(0, 5);
 
   const prompt = `
-You are an expert personal health assistant & medical document parser.
-Analyze the attached image/PDF (glucometer screen, blood pressure monitor, lab report, or doctor prescription) and/or the user's text note.
-User note: "${textInput || ''}"
-Default today date: "${todayIso}", default time: "${nowTime}".
-
-Extract ALL relevant structured health data into a single JSON object with these exact keys:
-- "entryType": one of "sugar", "bp", "lab", "prescription", "vitals"
-  - Use "sugar" if the primary data is a blood glucose / glucometer reading.
-  - Use "bp" if the primary data is blood pressure / pulse.
-  - Use "lab" if it's a lab test report (HbA1c, CBC, lipid panel, glucose lab test, kidney/liver panel, etc.).
-  - Use "prescription" if it's a doctor's visit note or prescription.
-  - Use "vitals" if it's weight/mixed vitals.
-- "title": short readable title (e.g., "Fasting Blood Sugar", "Morning BP Check", "Thyrocare Diabetes Panel", "Dr. Mehta Consultation").
-- "dateStr": "YYYY-MM-DD" extracted from the report/meter/note, or "${todayIso}" if not shown.
-- "timeStr": "HH:mm" (24h) extracted if shown, or "${nowTime}".
-- "sugarMgDl": integer primary blood sugar in mg/dL if present (if reading is in mmol/L, multiply by 18 and round), else null.
-- "sugarContext": "Fasting" | "Post-Meal" | "Random" | null.
-- "fastingMgDl": integer Fasting Blood Sugar (FBS) in mg/dL if explicitly present (especially in lab reports), else null.
-- "ppMgDl": integer Post-Prandial / Post-Meal (PPBS / PP) blood sugar in mg/dL if explicitly present, else null.
-- "systolic": integer BP top number if present, else null.
-- "diastolic": integer BP bottom number if present, else null.
-- "pulse": integer heart rate bpm if present, else null.
-- "weightKg": number weight in kg if present, else null.
-- "hba1c": number HbA1c % if present, else null.
-- "conditionGroup": primary health group: e.g. "Diabetes", "Blood Pressure", "Lipid Profile", "Thyroid", "Kidney & Liver", "Vitamins & Blood", "General".
-- "providerName": doctor or lab name if shown, else "".
-- "summary": concise 1-3 sentence plain-English summary highlighting key takeaways and anything abnormal.
-- "status": overall status: "normal" | "borderline" | "high" | "low".
-- "biomarkers": array of objects for EVERY lab/vitals test found: [ { "name": "HbA1c", "value": "6.8", "numericValue": 6.8, "unit": "%", "refRange": "4.0 - 5.6", "refMin": 4.0, "refMax": 5.6, "status": "high", "group": "Diabetes" } ]. Use groups like "Diabetes", "Blood Pressure", "Lipid Profile", "Thyroid", "Kidney & Liver", "Vitamins & Blood". Empty array if none.
-- "medicines": array of prescribed/active medicines if any: [ { "name": "Metformin", "dosage": "500 mg", "frequency": "1 tab after dinner", "duration": "30 days" } ]. Empty array if none.
-
-Return ONLY valid raw JSON.
-`.trim();
+Parse all attached health files/PDFs/photos and user note ("${textInput || ''}") in one pass.
+Default date: "${todayIso}", time: "${nowTime}".
+If multiple files belong to the same date/visit, merge them into one entry; if different dates/reports, return separate items in "entries".
+Return ONLY JSON: {"entries":[{
+  "entryType":"sugar|bp|lab|prescription|vitals",
+  "title":"short title",
+  "dateStr":"YYYY-MM-DD",
+  "timeStr":"HH:mm",
+  "sugarMgDl":int|null,"sugarContext":"Fasting|Post-Meal|Random"|null,
+  "fastingMgDl":int|null,"ppMgDl":int|null,
+  "systolic":int|null,"diastolic":int|null,"pulse":int|null,
+  "weightKg":number|null,"hba1c":number|null,
+  "conditionGroup":"Diabetes|Blood Pressure|Lipid Profile|Thyroid|Kidney & Liver|Vitamins & Blood|General",
+  "providerName":"",
+  "summary":"1-2 sentence takeaway",
+  "status":"normal|borderline|high|low",
+  "biomarkers":[{"name":"","value":"","numericValue":0,"unit":"","refRange":"","refMin":0,"refMax":0,"status":"normal|borderline|high|low","group":""}],
+  "medicines":[{"name":"","dosage":"","frequency":"","duration":""}]
+}]}`.trim();
 
   const parts = [{ text: prompt }];
-  if (fileBase64 && mimeType) {
-    parts.push({
-      inline_data: {
-        mime_type: mimeType,
-        data: fileBase64
-      }
-    });
+  for (const f of allFiles) {
+    if (f?.base64 && f?.mimeType) {
+      parts.push({
+        inline_data: {
+          mime_type: f.mimeType,
+          data: f.base64
+        }
+      });
+    }
   }
 
   const requestBody = {
@@ -673,8 +665,9 @@ Return ONLY valid raw JSON.
         recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
 
         const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-        const parsed = extractAndParseJson(rawText);
-        return {
+        const parsedRoot = extractAndParseJson(rawText);
+        const rawList = Array.isArray(parsedRoot.entries) ? parsedRoot.entries : [parsedRoot];
+        return rawList.map(parsed => ({
           entryType: ['sugar', 'bp', 'lab', 'prescription', 'vitals'].includes(parsed.entryType) ? parsed.entryType : 'vitals',
           title: parsed.title || 'Health Entry',
           dateStr: parsed.dateStr || todayIso,
@@ -694,7 +687,7 @@ Return ONLY valid raw JSON.
           status: ['normal', 'borderline', 'high', 'low'].includes(parsed.status) ? parsed.status : 'normal',
           biomarkers: Array.isArray(parsed.biomarkers) ? parsed.biomarkers : [],
           medicines: Array.isArray(parsed.medicines) ? parsed.medicines : []
-        };
+        }));
       } catch (err) {
         lastError = err;
       }

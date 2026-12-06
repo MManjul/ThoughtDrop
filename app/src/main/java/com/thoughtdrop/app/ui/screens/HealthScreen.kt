@@ -168,42 +168,46 @@ fun LazyListScope.healthDashboardSection(
     viewModel: MainViewModel,
     entries: List<HealthEntryEntity>,
     isAnalyzing: Boolean,
-    draft: HealthEntryEntity?,
+    drafts: List<HealthEntryEntity>,
     errorMsg: String?,
     accentAmber: Color
 ) {
     item(key = "health_header_and_controls") {
         val context = LocalContext.current
         var quickText by remember { mutableStateOf("") }
-        val pendingAttachment by viewModel.pendingHealthAttachment.collectAsState()
+        val pendingAttachments by viewModel.pendingHealthAttachments.collectAsState()
 
         val docPicker = rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.OpenDocument()
-        ) { uri: Uri? ->
-            if (uri != null) {
-                try {
-                    val fileName = resolveDisplayName(context, uri)
-                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        val isPdfMagic = bytes.size >= 4 &&
-                            bytes[0] == '%'.code.toByte() &&
-                            bytes[1] == 'P'.code.toByte() &&
-                            bytes[2] == 'D'.code.toByte() &&
-                            bytes[3] == 'F'.code.toByte()
-                        val rawMime = context.contentResolver.getType(uri)
-                        val effectiveMime = when {
-                            isPdfMagic || fileName.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
-                            !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime
-                            else -> "image/jpeg"
+            contract = ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris: List<Uri> ->
+            if (uris.isNotEmpty()) {
+                val added = mutableListOf<MainViewModel.PendingHealthAttachment>()
+                for (uri in uris) {
+                    try {
+                        val fileName = resolveDisplayName(context, uri)
+                        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                        if (bytes != null && bytes.isNotEmpty()) {
+                            val isPdfMagic = bytes.size >= 4 &&
+                                bytes[0] == '%'.code.toByte() &&
+                                bytes[1] == 'P'.code.toByte() &&
+                                bytes[2] == 'D'.code.toByte() &&
+                                bytes[3] == 'F'.code.toByte()
+                            val rawMime = context.contentResolver.getType(uri)
+                            val effectiveMime = when {
+                                isPdfMagic || fileName.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
+                                !rawMime.isNullOrBlank() && rawMime != "application/octet-stream" -> rawMime
+                                else -> "image/jpeg"
+                            }
+                            val preview = makeCompressedPreview(bytes, effectiveMime)
+                            added.add(MainViewModel.PendingHealthAttachment(bytes, effectiveMime, fileName, preview))
                         }
-                        val preview = makeCompressedPreview(bytes, effectiveMime)
-                        viewModel.setPendingHealthAttachment(bytes, effectiveMime, fileName, preview)
-                        Toast.makeText(context, "Attached: $fileName", Toast.LENGTH_SHORT).show()
-                    } else {
-                        Toast.makeText(context, "Selected file was empty.", Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_SHORT).show()
                     }
-                } catch (e: Exception) {
-                    Toast.makeText(context, "Could not read file: ${e.message}", Toast.LENGTH_LONG).show()
+                }
+                if (added.isNotEmpty()) {
+                    viewModel.addPendingHealthAttachments(added)
+                    Toast.makeText(context, "Attached ${added.size} file(s)", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -284,32 +288,37 @@ fun LazyListScope.healthDashboardSection(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    pendingAttachment?.let { att ->
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = Color(0x2610B981),
-                            border = BorderStroke(1.dp, Color(0x5510B981))
+                    if (pendingAttachments.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "📄 ${att.fileName} (${att.bytes.size / 1024} KB)",
-                                    fontSize = 11.5.sp,
-                                    color = Color(0xFF6EE7B7),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Text(
-                                    "✕",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF6EE7B7),
-                                    modifier = Modifier.clickable { viewModel.clearPendingHealthAttachment() }
-                                )
+                            pendingAttachments.forEachIndexed { idx, att ->
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = Color(0x2610B981),
+                                    border = BorderStroke(1.dp, Color(0x5510B981))
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "📄 ${att.fileName} (${att.bytes.size / 1024} KB)",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF6EE7B7),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            "✕",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF6EE7B7),
+                                            modifier = Modifier.clickable { viewModel.removePendingHealthAttachment(idx) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -326,31 +335,27 @@ fun LazyListScope.healthDashboardSection(
                         ) {
                             Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Photo / PDF", fontSize = 12.sp, maxLines = 1)
+                            Text("Photos / PDFs", fontSize = 12.sp, maxLines = 1)
                         }
 
                         Button(
                             onClick = {
-                                val att = pendingAttachment
-                                if (att == null && quickText.isBlank()) {
-                                    Toast.makeText(context, "Attach a photo/PDF or type a reading first.", Toast.LENGTH_SHORT).show()
+                                if (pendingAttachments.isEmpty() && quickText.isBlank()) {
+                                    Toast.makeText(context, "Attach one or more photos/PDFs or type a reading first.", Toast.LENGTH_SHORT).show()
                                 } else {
-                                    viewModel.analyzeHealthInput(
-                                        bytes = att?.bytes,
-                                        mimeType = att?.mimeType,
-                                        textInput = quickText.trim(),
-                                        attachmentPreview = att?.preview,
-                                        attachmentName = att?.fileName
-                                    )
+                                    viewModel.analyzeHealthBatch(quickText.trim())
                                     quickText = ""
-                                    viewModel.clearPendingHealthAttachment()
                                 }
                             },
                             enabled = !isAnalyzing,
                             colors = ButtonDefaults.buttonColors(containerColor = HealthEmerald, contentColor = Color.Black),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (isAnalyzing) "Analyzing…" else "✦ Analyze & Log", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (isAnalyzing) "Analyzing…" else if (pendingAttachments.size > 1) "✦ Analyze (${pendingAttachments.size})" else "✦ Analyze & Log",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
 
@@ -360,11 +365,11 @@ fun LazyListScope.healthDashboardSection(
                 }
             }
 
-            if (draft != null) {
-                HealthDraftReviewCard(
-                    draft = draft,
-                    onSave = { viewModel.saveHealthDraft(it) },
-                    onCancel = { viewModel.clearHealthDraft() }
+            if (drafts.isNotEmpty()) {
+                HealthDraftsBatchReviewCard(
+                    drafts = drafts,
+                    onSaveAll = { viewModel.saveAllHealthDrafts(it) },
+                    onCancel = { viewModel.clearHealthDrafts() }
                 )
             }
         }
@@ -801,18 +806,12 @@ private fun LegendDot(label: String, color: Color) {
 }
 
 @Composable
-private fun HealthDraftReviewCard(
-    draft: HealthEntryEntity,
-    onSave: (HealthEntryEntity) -> Unit,
+private fun HealthDraftsBatchReviewCard(
+    drafts: List<HealthEntryEntity>,
+    onSaveAll: (List<HealthEntryEntity>) -> Unit,
     onCancel: () -> Unit
 ) {
-    var title by remember(draft.id) { mutableStateOf(draft.title) }
-    var fastingStr by remember(draft.id) { mutableStateOf(draft.fastingMgDl?.toString() ?: "") }
-    var ppStr by remember(draft.id) { mutableStateOf(draft.ppMgDl?.toString() ?: "") }
-    var hba1cStr by remember(draft.id) { mutableStateOf(draft.hba1c?.toString() ?: "") }
-    var sysStr by remember(draft.id) { mutableStateOf(draft.systolic?.toString() ?: "") }
-    var diaStr by remember(draft.id) { mutableStateOf(draft.diastolic?.toString() ?: "") }
-    var summary by remember(draft.id) { mutableStateOf(draft.summary) }
+    val editable = remember(drafts) { mutableStateListOf(*drafts.toTypedArray()) }
 
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -820,85 +819,92 @@ private fun HealthDraftReviewCard(
         border = BorderStroke(1.5.dp, HealthEmerald),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("✦ AI Preview — Verify & Save", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFF6EE7B7))
+                Text(
+                    "✦ AI Extracted ${editable.size} ${if (editable.size == 1) "Entry" else "Entries"} — Verify & Save",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF6EE7B7)
+                )
                 Text("✕", fontSize = 15.sp, color = TextSecondary, modifier = Modifier.clickable { onCancel() })
             }
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Title", fontSize = 11.sp) },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = fastingStr,
-                    onValueChange = { fastingStr = it },
-                    label = { Text("Fasting", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = ppStr,
-                    onValueChange = { ppStr = it },
-                    label = { Text("PP", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = hba1cStr,
-                    onValueChange = { hba1cStr = it },
-                    label = { Text("HbA1c %", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = sysStr,
-                    onValueChange = { sysStr = it },
-                    label = { Text("Sys BP", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = diaStr,
-                    onValueChange = { diaStr = it },
-                    label = { Text("Dia BP", fontSize = 11.sp) },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            OutlinedTextField(
-                value = summary,
-                onValueChange = { summary = it },
-                label = { Text("Summary", fontSize = 11.sp) },
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Button(
-                onClick = {
-                    val fVal = fastingStr.toIntOrNull()
-                    val pVal = ppStr.toIntOrNull()
-                    onSave(
-                        draft.copy(
-                            title = title.ifBlank { draft.title },
-                            fastingMgDl = fVal,
-                            ppMgDl = pVal,
-                            sugarMgDl = draft.sugarMgDl ?: fVal ?: pVal,
-                            hba1c = hba1cStr.toDoubleOrNull(),
-                            systolic = sysStr.toIntOrNull(),
-                            diastolic = diaStr.toIntOrNull(),
-                            summary = summary
-                        )
+
+            editable.forEachIndexed { idx, item ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (idx > 0) HorizontalDivider(color = Color(0x22FFFFFF))
+                    OutlinedTextField(
+                        value = item.title,
+                        onValueChange = { editable[idx] = item.copy(title = it) },
+                        label = { Text("Title (${item.dateStr})", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                },
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = item.fastingMgDl?.toString() ?: "",
+                            onValueChange = {
+                                val v = it.toIntOrNull()
+                                editable[idx] = item.copy(fastingMgDl = v, sugarMgDl = item.sugarMgDl ?: v)
+                            },
+                            label = { Text("Fasting", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = item.ppMgDl?.toString() ?: "",
+                            onValueChange = {
+                                val v = it.toIntOrNull()
+                                editable[idx] = item.copy(ppMgDl = v, sugarMgDl = item.sugarMgDl ?: v)
+                            },
+                            label = { Text("PP", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = item.hba1c?.toString() ?: "",
+                            onValueChange = { editable[idx] = item.copy(hba1c = it.toDoubleOrNull()) },
+                            label = { Text("HbA1c %", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = item.systolic?.toString() ?: "",
+                            onValueChange = { editable[idx] = item.copy(systolic = it.toIntOrNull()) },
+                            label = { Text("Sys BP", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = item.diastolic?.toString() ?: "",
+                            onValueChange = { editable[idx] = item.copy(diastolic = it.toIntOrNull()) },
+                            label = { Text("Dia BP", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = item.summary,
+                        onValueChange = { editable[idx] = item.copy(summary = it) },
+                        label = { Text("Summary", fontSize = 11.sp) },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            Button(
+                onClick = { onSaveAll(editable.toList()) },
                 colors = ButtonDefaults.buttonColors(containerColor = HealthEmerald, contentColor = Color.Black),
                 modifier = Modifier.align(Alignment.End)
             ) {
-                Text("✓ Save to Health History", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                Text(
+                    "✓ Save ${if (editable.size > 1) "All (${editable.size})" else ""} to Health History",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.5.sp
+                )
             }
         }
     }

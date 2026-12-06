@@ -662,6 +662,150 @@ class GeminiAudioClient {
         val medicines: List<MedicineItem> = emptyList()
     )
 
+    data class ParsedHealthBatchResponse(
+        val entries: List<ParsedHealthResponse> = emptyList()
+    )
+
+    suspend fun analyzeHealthMediaBatch(
+        attachments: List<Pair<ByteArray, String>>,
+        textInput: String,
+        settingsRepo: SettingsRepository
+    ): Result<List<HealthEntryEntity>> = withContext(Dispatchers.IO) {
+        val pool = settingsRepo.getAllKeys().filter { !it.isExhausted }
+            .ifEmpty { settingsRepo.getAllKeys() }
+        if (pool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No Gemini API key configured in Settings."))
+        }
+
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val nowTime = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+        val prompt = """
+Parse all attached health files/PDFs/photos and note ("$textInput") in one pass.
+Default date: "$todayIso", time: "$nowTime".
+Merge files from the same date/visit into one entry; separate different dates/reports into items in "entries".
+Return ONLY JSON: {"entries":[{
+  "entryType":"sugar|bp|lab|prescription|vitals",
+  "title":"short title",
+  "dateStr":"YYYY-MM-DD",
+  "timeStr":"HH:mm",
+  "sugarMgDl":null,"sugarContext":null,
+  "fastingMgDl":null,"ppMgDl":null,
+  "systolic":null,"diastolic":null,"pulse":null,
+  "weightKg":null,"hba1c":null,
+  "conditionGroup":"Diabetes|Blood Pressure|Lipid Profile|Thyroid|Kidney & Liver|Vitamins & Blood|General",
+  "providerName":"",
+  "summary":"1-2 sentence takeaway",
+  "status":"normal|borderline|high|low",
+  "biomarkers":[{"name":"","value":"","numericValue":0.0,"unit":"","refRange":"","refMin":0.0,"refMax":0.0,"status":"normal","group":""}],
+  "medicines":[{"name":"","dosage":"","frequency":"","duration":""}]
+}]}
+        """.trimIndent()
+
+        val partsList = mutableListOf<Map<String, Any>>(mapOf("text" to prompt))
+        for ((bytes, mimeType) in attachments) {
+            if (bytes.isEmpty()) continue
+            val isPdfMagic = bytes.size >= 4 &&
+                bytes[0] == '%'.code.toByte() &&
+                bytes[1] == 'P'.code.toByte() &&
+                bytes[2] == 'D'.code.toByte() &&
+                bytes[3] == 'F'.code.toByte()
+            val effectiveMime = when {
+                isPdfMagic -> "application/pdf"
+                mimeType.isNotBlank() && mimeType != "application/octet-stream" -> mimeType
+                else -> "image/jpeg"
+            }
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            partsList.add(mapOf("inline_data" to mapOf("mime_type" to effectiveMime, "data" to encoded)))
+        }
+
+        val payload = mapOf(
+            "contents" to listOf(mapOf("parts" to partsList)),
+            "generationConfig" to mapOf(
+                "temperature" to 0.1,
+                "responseMimeType" to "application/json"
+            )
+        )
+
+        var lastError: Exception? = null
+        for (entry in pool) {
+            for (model in listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest")) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                        .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val parsedList = client.newCall(request).execute().use { resp ->
+                        val bodyStr = resp.body?.string()
+                        if (!resp.isSuccessful) {
+                            Log.w(TAG, "Health batch HTTP ${resp.code} on $model: ${bodyStr?.take(220)}")
+                            lastError = IllegalStateException("HTTP ${resp.code}")
+                            return@use null
+                        }
+                        if (bodyStr.isNullOrBlank()) return@use null
+                        val root = gson.fromJson(bodyStr, JsonObject::class.java)
+                        val text = root.getAsJsonArray("candidates")
+                            ?.get(0)?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.get(0)?.asJsonObject
+                            ?.get("text")?.asString ?: return@use null
+                        val cleaned = text.trim()
+                            .removePrefix("```json")
+                            .removePrefix("```")
+                            .removeSuffix("```")
+                            .trim()
+                        val batch = gson.fromJson(cleaned, ParsedHealthBatchResponse::class.java)
+                        if (batch?.entries?.isNotEmpty() == true) batch.entries
+                        else listOfNotNull(gson.fromJson(cleaned, ParsedHealthResponse::class.java))
+                    }
+                    if (!parsedList.isNullOrEmpty()) {
+                        val nowMs = System.currentTimeMillis()
+                        val entities = parsedList.mapIndexed { idx, parsed ->
+                            val dStr = parsed.dateStr.ifBlank { todayIso }
+                            val tStr = parsed.timeStr.ifBlank { nowTime }
+                            val recAt = try {
+                                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("$dStr $tStr")?.time
+                                    ?: (nowMs + idx)
+                            } catch (_: Exception) {
+                                nowMs + idx
+                            }
+                            HealthEntryEntity(
+                                id = (nowMs + idx).toString(),
+                                entryType = parsed.entryType.ifBlank { "vitals" },
+                                title = parsed.title.ifBlank { "Health Entry" },
+                                dateStr = dStr,
+                                timeStr = tStr,
+                                recordedAt = recAt,
+                                sugarMgDl = parsed.sugarMgDl ?: parsed.fastingMgDl ?: parsed.ppMgDl,
+                                sugarContext = parsed.sugarContext,
+                                fastingMgDl = parsed.fastingMgDl,
+                                ppMgDl = parsed.ppMgDl,
+                                systolic = parsed.systolic,
+                                diastolic = parsed.diastolic,
+                                pulse = parsed.pulse,
+                                weightKg = parsed.weightKg,
+                                hba1c = parsed.hba1c,
+                                conditionGroup = parsed.conditionGroup.ifBlank { "General" },
+                                providerName = parsed.providerName,
+                                summary = parsed.summary,
+                                status = parsed.status.ifBlank { "normal" },
+                                biomarkersJson = gson.toJson(parsed.biomarkers),
+                                medicinesJson = gson.toJson(parsed.medicines),
+                                updatedAt = nowMs + idx
+                            )
+                        }
+                        return@withContext Result.success(entities)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Health batch failed on $model: ${e.message}")
+                    lastError = e
+                }
+            }
+        }
+        Result.failure(lastError ?: IllegalStateException("Failed to analyze health documents."))
+    }
+
     suspend fun analyzeHealthMedia(
         mediaBytes: ByteArray?,
         mimeType: String?,

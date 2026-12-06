@@ -764,8 +764,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _healthAnalyzing = MutableStateFlow(false)
     val healthAnalyzing: StateFlow<Boolean> = _healthAnalyzing.asStateFlow()
 
-    private val _healthDraft = MutableStateFlow<HealthEntryEntity?>(null)
-    val healthDraft: StateFlow<HealthEntryEntity?> = _healthDraft.asStateFlow()
+    private val _healthDrafts = MutableStateFlow<List<HealthEntryEntity>>(emptyList())
+    val healthDrafts: StateFlow<List<HealthEntryEntity>> = _healthDrafts.asStateFlow()
 
     private val _healthError = MutableStateFlow<String?>(null)
     val healthError: StateFlow<String?> = _healthError.asStateFlow()
@@ -777,51 +777,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val preview: String?
     )
 
-    private val _pendingHealthAttachment = MutableStateFlow<PendingHealthAttachment?>(null)
-    val pendingHealthAttachment: StateFlow<PendingHealthAttachment?> = _pendingHealthAttachment.asStateFlow()
+    private val _pendingHealthAttachments = MutableStateFlow<List<PendingHealthAttachment>>(emptyList())
+    val pendingHealthAttachments: StateFlow<List<PendingHealthAttachment>> = _pendingHealthAttachments.asStateFlow()
 
-    fun setPendingHealthAttachment(bytes: ByteArray, mimeType: String, fileName: String, preview: String?) {
-        _pendingHealthAttachment.value = PendingHealthAttachment(bytes, mimeType, fileName, preview)
+    fun addPendingHealthAttachments(items: List<PendingHealthAttachment>) {
+        _pendingHealthAttachments.value = _pendingHealthAttachments.value + items
         _healthError.value = null
     }
 
-    fun clearPendingHealthAttachment() {
-        _pendingHealthAttachment.value = null
+    fun removePendingHealthAttachment(index: Int) {
+        _pendingHealthAttachments.value = _pendingHealthAttachments.value.filterIndexed { i, _ -> i != index }
     }
 
-    fun analyzeHealthInput(
-        bytes: ByteArray?,
-        mimeType: String?,
-        textInput: String,
-        attachmentPreview: String? = null,
-        attachmentName: String? = null
-    ) {
+    fun clearPendingHealthAttachments() {
+        _pendingHealthAttachments.value = emptyList()
+    }
+
+    fun analyzeHealthBatch(textInput: String) {
+        val attachments = _pendingHealthAttachments.value
+        if (attachments.isEmpty() && textInput.isBlank()) return
         viewModelScope.launch {
             _healthAnalyzing.value = true
             _healthError.value = null
-            val res = geminiClient.analyzeHealthMedia(bytes, mimeType, textInput, settingsRepo)
+            val mediaPairs = attachments.map { it.bytes to it.mimeType }
+            val res = geminiClient.analyzeHealthMediaBatch(mediaPairs, textInput, settingsRepo)
             _healthAnalyzing.value = false
-            res.onSuccess { entity ->
-                _healthDraft.value = entity.copy(
-                    attachmentPreview = attachmentPreview,
-                    attachmentName = attachmentName
-                )
+            res.onSuccess { entities ->
+                val firstPreview = attachments.firstOrNull { it.preview != null }?.preview
+                val firstName = attachments.firstOrNull()?.fileName
+                _healthDrafts.value = entities.mapIndexed { idx, e ->
+                    e.copy(
+                        attachmentPreview = if (idx == 0) firstPreview else null,
+                        attachmentName = attachments.getOrNull(idx)?.fileName ?: firstName
+                    )
+                }
+                _pendingHealthAttachments.value = emptyList()
             }.onFailure { err ->
-                _healthError.value = err.message ?: "Failed to analyze health document."
+                _healthError.value = err.message ?: "Failed to analyze health documents."
             }
         }
     }
 
-    fun saveHealthDraft(entry: HealthEntryEntity) {
+    fun saveAllHealthDrafts(entries: List<HealthEntryEntity>) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            healthDao.upsertHealthEntry(entry)
-            syncManager.pushHealthEntryToCloud(entry)
-            _healthDraft.value = null
+            for (entry in entries) {
+                healthDao.upsertHealthEntry(entry)
+                syncManager.pushHealthEntryToCloud(entry)
+            }
+            _healthDrafts.value = emptyList()
         }
     }
 
-    fun clearHealthDraft() {
-        _healthDraft.value = null
+    fun clearHealthDrafts() {
+        _healthDrafts.value = emptyList()
         _healthError.value = null
     }
 

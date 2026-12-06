@@ -89,7 +89,7 @@ fun HomeScreen(
     val notes by viewModel.notes.collectAsState()
     val healthEntries by viewModel.healthEntries.collectAsState()
     val healthAnalyzing by viewModel.healthAnalyzing.collectAsState()
-    val healthDraft by viewModel.healthDraft.collectAsState()
+    val healthDrafts by viewModel.healthDrafts.collectAsState()
     val healthError by viewModel.healthError.collectAsState()
     val isDeviceLockEnabled by viewModel.isDeviceLockEnabled.collectAsState()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
@@ -961,7 +961,7 @@ fun HomeScreen(
                         viewModel = viewModel,
                         entries = healthEntries,
                         isAnalyzing = healthAnalyzing,
-                        draft = healthDraft,
+                        drafts = healthDrafts,
                         errorMsg = healthError,
                         accentAmber = accentAmber
                     )
