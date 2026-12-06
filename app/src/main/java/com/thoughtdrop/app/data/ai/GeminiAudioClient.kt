@@ -682,8 +682,8 @@ class GeminiAudioClient {
 
         val prompt = """
 Parse all attached health files/PDFs/photos and note ("$textInput") in one pass.
-Default date: "$todayIso", time: "$nowTime".
-Merge files from the same date/visit into one entry; separate different dates/reports into items in "entries".
+CRITICAL DATE RULE: Always extract the actual Test / Sample Collected / Report / Visit / Prescription date printed inside each document (convert DD/MM/YYYY or DD-MMM-YYYY to "YYYY-MM-DD"). ONLY use "$todayIso" (and "$nowTime") if NO date appears anywhere in the document or note.
+Merge files from the same report/visit date into one entry; separate different dates/reports into items in "entries".
 Return ONLY JSON: {"entries":[{
   "entryType":"sugar|bp|lab|prescription|vitals",
   "title":"short title",
@@ -763,12 +763,17 @@ Return ONLY JSON: {"entries":[{
                         val nowMs = System.currentTimeMillis()
                         val entities = parsedList.mapIndexed { idx, parsed ->
                             val dStr = parsed.dateStr.ifBlank { todayIso }
-                            val tStr = parsed.timeStr.ifBlank { nowTime }
+                            val tStr = parsed.timeStr.ifBlank { nowTime }.take(5)
                             val recAt = try {
                                 SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("$dStr $tStr")?.time
+                                    ?: SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dStr)?.time
                                     ?: (nowMs + idx)
                             } catch (_: Exception) {
-                                nowMs + idx
+                                try {
+                                    SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dStr)?.time ?: (nowMs + idx)
+                                } catch (_: Exception) {
+                                    nowMs + idx
+                                }
                             }
                             HealthEntryEntity(
                                 id = (nowMs + idx).toString(),

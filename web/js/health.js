@@ -723,6 +723,8 @@ function bindHealthDomEvents() {
       const hba1cVal = Number(document.getElementById(`draft-hba1c-${idx}`)?.value);
       const dateStr = document.getElementById(`draft-date-${idx}`)?.value || draft.dateStr;
 
+      const safeTime = String(draft.timeStr || '09:00').slice(0, 5);
+      const parsedTs = new Date(`${dateStr}T${safeTime}:00`).getTime() || new Date(`${dateStr}T09:00:00`).getTime();
       const entry = {
         ...draft,
         id: String(Date.now() + idx),
@@ -738,7 +740,7 @@ function bindHealthDomEvents() {
         hba1c: hba1cVal > 0 ? hba1cVal : null,
         providerName: document.getElementById(`draft-provider-${idx}`)?.value?.trim() || '',
         summary: document.getElementById(`draft-summary-${idx}`)?.value?.trim() || '',
-        recordedAt: (new Date(`${dateStr}T${draft.timeStr || '09:00'}:00`).getTime() || Date.now()) + idx
+        recordedAt: (Number.isFinite(parsedTs) ? parsedTs : Date.now()) + idx
       };
       await saveHealthEntry(entry);
     }

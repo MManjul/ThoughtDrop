@@ -833,13 +833,30 @@ private fun HealthDraftsBatchReviewCard(
             editable.forEachIndexed { idx, item ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (idx > 0) HorizontalDivider(color = Color(0x22FFFFFF))
-                    OutlinedTextField(
-                        value = item.title,
-                        onValueChange = { editable[idx] = item.copy(title = it) },
-                        label = { Text("Title (${item.dateStr})", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = item.title,
+                            onValueChange = { editable[idx] = item.copy(title = it) },
+                            label = { Text("Title", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = item.dateStr,
+                            onValueChange = { newDate ->
+                                val ts = try {
+                                    java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(newDate.trim())?.time
+                                } catch (_: Exception) { null }
+                                editable[idx] = item.copy(
+                                    dateStr = newDate,
+                                    recordedAt = ts ?: item.recordedAt
+                                )
+                            },
+                            label = { Text("Report Date", fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = item.fastingMgDl?.toString() ?: "",

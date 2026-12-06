@@ -605,8 +605,8 @@ export async function analyzeHealthDocument({ files = [], fileBase64 = null, mim
 
   const prompt = `
 Parse all attached health files/PDFs/photos and user note ("${textInput || ''}") in one pass.
-Default date: "${todayIso}", time: "${nowTime}".
-If multiple files belong to the same date/visit, merge them into one entry; if different dates/reports, return separate items in "entries".
+CRITICAL DATE RULE: Always extract the actual Test / Sample Collected / Report / Visit / Prescription date printed inside each document (convert DD/MM/YYYY or DD-MMM-YYYY to "YYYY-MM-DD"). ONLY use "${todayIso}" (and "${nowTime}") if NO date appears anywhere in the document or note.
+Merge files from the same report/visit date into one entry; separate different dates/reports into items in "entries".
 Return ONLY JSON: {"entries":[{
   "entryType":"sugar|bp|lab|prescription|vitals",
   "title":"short title",
