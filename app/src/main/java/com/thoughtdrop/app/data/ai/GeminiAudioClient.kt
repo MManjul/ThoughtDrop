@@ -71,7 +71,7 @@ class GeminiAudioClient {
             
             Return JSON with EXACTLY these fields:
             - "title": A memorable, punchy title (max 5-7 words) that captures the core concept.
-            - "category": One vibrant single-word tag (e.g. "Idea", "Project", "Task", "Insight", "Reflection", "Shopping", "Strategy").
+            - "category": Think carefully and choose or invent the single best 1-word category tag (e.g. "Health", "Habits", "Routines", "Work", "Ideas", "Strategy", "Finance", "Travel", "Personal", "Shopping", "Learning").
             - "summary": A crisp 2-3 sentence executive synthesis of what was said.
             - "keyPoints": Array of 2 to 5 clear bullet points breaking down details, items, or reasoning mentioned.
             - "actionItems": Array of concrete checkable next steps or to-do checklist items (empty [] only if pure rambling with zero action).
@@ -80,7 +80,7 @@ class GeminiAudioClient {
             - "reminderTask": brief title of the task to be reminded about if hasReminder is true, otherwise null.
             - "reminderHour": integer hour 0-23 if a reminder time is specified (e.g. 14 for 2pm, 9 for 9am), otherwise 9.
             - "reminderMinute": integer minute 0-59 if specified, otherwise 0.
-            - "isCalendarEvent": boolean true IF the user asks to save a day/date/event/reminder to calendar (e.g. "save this day in my calendar", "add to calendar", "birthday on...", "meeting next Tuesday"), false otherwise.
+            - "isCalendarEvent": boolean true ONLY for actual Important Dates, milestones, appointments, flights, meetings, birthdays, anniversaries, or specific one-off deadlines. MUST BE FALSE for daily/recurring habits, medicine/vitamin reminders, or routine chores (e.g. "take Vitamin D", "take medicine every Friday", "drink water", "workout daily") — keep those as regular Notes under "Health", "Habits", or "Routines" instead!
             - "eventDate": string in "YYYY-MM-DD" format resolved relative to today ($todayStr) if isCalendarEvent is true, otherwise null.
             - "eventTime": string in 24-hour "HH:MM" format if a specific clock time is mentioned, otherwise null.
             - "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, or meetings needing an 8:00 AM alert. Null if isCalendarEvent is false.
@@ -546,5 +546,91 @@ class GeminiAudioClient {
                 transcript = textPart
             )
         }
+    }
+
+    data class ReclassifiedNoteItem(
+        @SerializedName("id") val id: String = "",
+        @SerializedName("category") val category: String = "Idea",
+        @SerializedName("isImportantDate") val isImportantDate: Boolean = false
+    )
+
+    private data class ReclassifyResponse(
+        @SerializedName("results") val results: List<ReclassifiedNoteItem> = emptyList()
+    )
+
+    suspend fun batchReclassifyNotes(
+        notes: List<NoteEntity>,
+        settingsRepo: SettingsRepository
+    ): List<ReclassifiedNoteItem> = withContext(Dispatchers.IO) {
+        if (notes.isEmpty()) return@withContext emptyList()
+        val entry = settingsRepo.getAvailableApiKeyEntry() ?: return@withContext emptyList()
+
+        val compactNotes = notes.map {
+            mapOf(
+                "id" to it.id.toString(),
+                "title" to it.title,
+                "summary" to it.summary.take(160),
+                "currentCategory" to it.category,
+                "hasEventDate" to !it.eventDate.isNullOrBlank()
+            )
+        }
+
+        val prompt = """
+            You are organizing a user's notes database.
+            Analyze each note below and decide:
+            1. "category": The best single-word category tag (e.g. "Health", "Habits", "Routines", "Work", "Finance", "Travel", "Strategy", "Personal", "Ideas", "Shopping").
+            2. "isImportantDate": boolean true ONLY if the note is a true calendar milestone, birthday, anniversary, flight, appointment, or specific deadline. Set to FALSE for daily/recurring habits, medicine/vitamin reminders, or routine chores (so they stay in Notes under Health/Habits/Routines instead of Important Dates).
+
+            Notes:
+            ${gson.toJson(compactNotes)}
+
+            Return ONLY a raw JSON object with key "results": [ { "id": "...", "category": "...", "isImportantDate": true/false } ].
+        """.trimIndent()
+
+        val payload = JsonObject().apply {
+            add("contents", com.google.gson.JsonArray().apply {
+                add(JsonObject().apply {
+                    add("parts", com.google.gson.JsonArray().apply {
+                        add(JsonObject().apply { addProperty("text", prompt) })
+                    })
+                })
+            })
+            add("generationConfig", JsonObject().apply {
+                addProperty("response_mime_type", "application/json")
+                addProperty("temperature", 0.1)
+            })
+        }
+
+        for (model in listOf("gemini-3.5-flash-lite", "gemini-3.8-flash")) {
+            try {
+                val request = Request.Builder()
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                    .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) continue
+                    val bodyStr = resp.body?.string() ?: continue
+                    val root = gson.fromJson(bodyStr, JsonObject::class.java)
+                    val text = root.getAsJsonArray("candidates")
+                        ?.get(0)?.asJsonObject
+                        ?.getAsJsonObject("content")
+                        ?.getAsJsonArray("parts")
+                        ?.get(0)?.asJsonObject
+                        ?.get("text")?.asString ?: continue
+                    val cleaned = text.trim()
+                        .removePrefix("```json")
+                        .removePrefix("```")
+                        .removeSuffix("```")
+                        .trim()
+                    val parsed = gson.fromJson(cleaned, ReclassifyResponse::class.java)
+                    if (parsed?.results?.isNotEmpty() == true) {
+                        return@withContext parsed.results
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Batch reclassify failed on $model: ${e.message}")
+            }
+        }
+        return@withContext emptyList()
     }
 }

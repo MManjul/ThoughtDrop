@@ -292,11 +292,11 @@ ${rawText}
 
 Return JSON with EXACTLY these fields:
 - "title": A memorable, punchy title (max 5-7 words) that captures the core concept.
-- "category": One vibrant single-word tag (e.g. "Work", "Idea", "Project", "Strategy", "Finance", "Personal", "Creative", "Health").
+- "category": Think carefully and choose or invent the single best 1-word category tag for this thought (e.g. "Health", "Habits", "Routines", "Work", "Ideas", "Strategy", "Finance", "Travel", "Personal", "Shopping", "Learning").
 - "summary": A crisp 2-3 sentence executive synthesis of what was written.
 - "keyPoints": Array of 2 to 5 clear bullet points breaking down details, items, or reasoning mentioned.
 - "actionItems": Array of concrete checkable next steps or to-do items (can be empty [] only if purely reflective with zero actions).
-- "isCalendarEvent": boolean true IF the user asks to save a day/date/event/reminder to calendar (e.g. "save this day in my calendar", "add to calendar", "remind me on...", "birthday on...", "meeting next Tuesday"), false otherwise.
+- "isCalendarEvent": boolean true ONLY for actual Important Dates, milestones, appointments, flights, meetings, birthdays, anniversaries, or specific one-off deadlines. MUST BE FALSE for daily/recurring habits, medicine/vitamin reminders, or routine chores (e.g., "take Vitamin D", "take medicine every Friday", "drink water", "workout daily") — keep those as regular Notes under "Health", "Habits", or "Routines" instead!
 - "eventDate": string in "YYYY-MM-DD" format resolved relative to today (${todayIso}) if isCalendarEvent is true, otherwise null.
 - "eventTime": string in 24-hour "HH:MM" format if a specific clock time was mentioned (e.g. "14:30" for 2:30 PM), otherwise null.
 - "eventType": string — if eventTime is specified use "timed"; if NO time is specified, choose "full_day" for birthdays, anniversaries, holidays, trips, or milestones, OR choose "early_morning" for reminders, tasks, errands, or meetings that need an 8:00 AM alert. Null if isCalendarEvent is false.
@@ -515,4 +515,69 @@ async function refineWithGroq(rawText, userCategory) {
   }
 
   throw new Error("All Groq keys in your pool failed or ran out of quota. Add another key in Settings (⚙).");
+}
+
+/**
+ * One-time smart batch reclassification for existing notes:
+ * - Assigns smart AI categories across all existing notes
+ * - Moves routine/medicine/habit reminders out of Important Dates into Notes
+ */
+export async function batchReclassifyNotes(notes) {
+  if (!Array.isArray(notes) || notes.length === 0) return [];
+  const pool = getGeminiKeys();
+  if (pool.length === 0) return [];
+
+  const compactList = notes.map(n => ({
+    id: String(n.id),
+    title: n.title || '',
+    summary: (n.summary || '').slice(0, 160),
+    currentCategory: n.category || 'Idea',
+    hasEventDate: Boolean(n.eventDate)
+  }));
+
+  const prompt = `
+You are organizing a user's notes database.
+Analyze each note below and decide:
+1. "category": The best single-word category tag (e.g. "Health", "Habits", "Routines", "Work", "Finance", "Travel", "Strategy", "Personal", "Ideas", "Shopping").
+2. "isImportantDate": boolean true ONLY if the note is a true calendar milestone, birthday, anniversary, flight, appointment, or specific deadline. Set to FALSE for daily/recurring habits, medicine/vitamin reminders, or routine chores (so they stay in Notes under Health/Habits/Routines instead of Important Dates).
+
+Notes:
+${JSON.stringify(compactList)}
+
+Return ONLY a raw JSON object with key "results": [ { "id": "...", "category": "...", "isImportantDate": true/false } ].
+`.trim();
+
+  const requestBody = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json"
+    }
+  };
+
+  for (const entry of pool) {
+    if (entry.isExhausted) continue;
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-3.8-flash']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) continue;
+
+        const data = await response.json();
+        const usage = data.usageMetadata || {};
+        recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
+
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = extractAndParseJson(rawText);
+        if (Array.isArray(parsed.results)) {
+          return parsed.results;
+        }
+      } catch (_) {}
+    }
+  }
+  return [];
 }

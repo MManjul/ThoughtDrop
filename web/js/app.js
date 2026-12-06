@@ -5,7 +5,7 @@
 
 import { initAuth, loginWithGoogle, authorizeGoogleCalendar, logout, getCurrentUser, onUserChanged } from './auth.js';
 import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore } from './db.js';
-import { refineTextWithAI, refineAudioWithAI, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
+import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
 
@@ -41,6 +41,7 @@ function initApp() {
   onNotesChanged((notes) => {
     allNotes = notes;
     renderNotesGrid();
+    maybeRunOneTimeSmartReorg(notes);
     if (currentEditingNote) {
       const refreshed = allNotes.find(n => n.id === currentEditingNote.id);
       if (refreshed) {
@@ -580,6 +581,51 @@ async function handleSaveRawNote() {
   closeCaptureModal();
 }
 
+let isRunningSmartReorg = false;
+async function maybeRunOneTimeSmartReorg(notes) {
+  if (isRunningSmartReorg) return;
+  if (localStorage.getItem('thoughtdrop_smart_reorg_v1') === 'done') return;
+  if (!Array.isArray(notes) || notes.length === 0) return;
+  if (getGeminiKeys().length === 0) return;
+
+  isRunningSmartReorg = true;
+  try {
+    const results = await batchReclassifyNotes(notes);
+    if (results.length > 0) {
+      const user = getCurrentUser();
+      for (const item of results) {
+        const existing = notes.find(n => String(n.id) === String(item.id));
+        if (!existing) continue;
+
+        const newCat = item.category || existing.category;
+        const shouldClearDate = Boolean(existing.eventDate) && item.isImportantDate === false;
+        if (newCat !== existing.category || shouldClearDate) {
+          const updated = {
+            ...existing,
+            category: newCat,
+            ...(shouldClearDate ? {
+              isCalendarEvent: false,
+              eventDate: null,
+              eventTime: null,
+              eventType: null,
+              eventTitle: null,
+              eventDescription: null,
+              recurrenceRule: null,
+              recurrenceLabel: null
+            } : {})
+          };
+          await saveNote(updated, user);
+        }
+      }
+      localStorage.setItem('thoughtdrop_smart_reorg_v1', 'done');
+    }
+  } catch (err) {
+    console.warn('Smart note reorganization skipped:', err);
+  } finally {
+    isRunningSmartReorg = false;
+  }
+}
+
 export function switchTopSection(section) {
   activeSection = section === 'dates' ? 'dates' : 'notes';
   document.querySelectorAll('.section-tab-btn').forEach(b => {
@@ -618,6 +664,16 @@ function renderNotesGrid() {
   if (countVoice) countVoice.textContent = `(${audioCount})`;
   if (countTasks) countTasks.textContent = `(${tasksCount})`;
   if (countPinned) countPinned.textContent = `(${pinnedCount})`;
+
+  // Dynamic AI-generated category pills
+  const dynamicCatContainer = document.getElementById('dynamic-category-pills');
+  if (dynamicCatContainer) {
+    const uniqueCats = [...new Set(regularNotes.map(n => (n.category || '').trim()).filter(Boolean))];
+    dynamicCatContainer.innerHTML = uniqueCats.map(cat => {
+      const isActive = activeSmartFilter === 'category' && selectedCategory.toLowerCase() === cat.toLowerCase();
+      return `<button class="pill-btn ${isActive ? 'active' : ''}" data-category="${escapeHtml(cat)}">#${escapeHtml(cat.toUpperCase())}</button>`;
+    }).join('');
+  }
 
   if (activeSection === 'dates') {
     if (notesContainer) notesContainer.style.display = 'none';

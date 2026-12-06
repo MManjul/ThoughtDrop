@@ -405,6 +405,14 @@ class SettingsRepository(context: Context) {
         _deviceLockEnabledFlow.value = enabled
     }
 
+    fun hasRunSmartReorgV1(): Boolean {
+        return prefs.getBoolean(KEY_SMART_REORG_V1, false)
+    }
+
+    fun markSmartReorgV1Done() {
+        prefs.edit().putBoolean(KEY_SMART_REORG_V1, true).apply()
+    }
+
     companion object {
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_API_POOL_JSON = "gemini_api_pool_json"
@@ -414,6 +422,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_GROQ_POOL_JSON = "groq_api_pool_json"
         private const val KEY_AI_ENGINE = "selected_ai_engine"
         private const val KEY_DEVICE_LOCK_ENABLED = "device_lock_enabled"
+        private const val KEY_SMART_REORG_V1 = "smart_reorg_v1_done"
 
         const val ENGINE_AUTO = "auto"     // Gemini primary -> Groq fallback
         const val ENGINE_GEMINI = "gemini" // Pure Gemini Multimodal

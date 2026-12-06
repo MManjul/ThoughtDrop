@@ -29,7 +29,8 @@ const {
   extractAndParseJson,
   resolveGeminiModelEndpoint,
   refineTextWithAI,
-  refineAudioWithAI
+  refineAudioWithAI,
+  batchReclassifyNotes
 } = await import('../js/ai.js');
 
 const {
@@ -267,6 +268,43 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     assert.equal(result.transcript, 'Build a voice-first workflow for ThoughtDrop.');
     assert.equal(capturedBody.contents[0].parts[1].inline_data.mime_type, 'audio/webm');
     assert.equal(capturedBody.contents[0].parts[1].inline_data.data, 'BASE64AUDIO');
+  });
+
+  test('batchReclassifyNotes moves routine medicine reminders out of Important Dates and assigns smart categories', async () => {
+    localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify([
+      { id: 'k1', key: 'AIzaReorg', label: 'Reorg Key', isExhausted: false }
+    ]));
+
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        usageMetadata: { promptTokenCount: 150, candidatesTokenCount: 40, totalTokenCount: 190 },
+        candidates: [{
+          content: {
+            parts: [{
+              text: JSON.stringify({
+                results: [
+                  { id: '1', category: 'Health', isImportantDate: false },
+                  { id: '2', category: 'Personal', isImportantDate: true }
+                ]
+              })
+            }]
+          }
+        }]
+      })
+    });
+
+    const results = await batchReclassifyNotes([
+      { id: '1', title: 'Take Vitamin D tablet', summary: 'Daily reminder at 9 AM', eventDate: '2026-12-07' },
+      { id: '2', title: "Mom's Birthday", summary: 'Celebrate on Dec 15', eventDate: '2026-12-15' }
+    ]);
+
+    assert.equal(results.length, 2);
+    assert.equal(results[0].category, 'Health');
+    assert.equal(results[0].isImportantDate, false);
+    assert.equal(results[1].category, 'Personal');
+    assert.equal(results[1].isImportantDate, true);
   });
 });
 

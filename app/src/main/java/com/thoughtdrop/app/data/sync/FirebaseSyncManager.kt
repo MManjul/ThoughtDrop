@@ -202,13 +202,13 @@ class FirebaseSyncManager private constructor() {
                                     completedActionsJson = completedActionsJson,
                                     transcript = transcript.ifBlank { existingNote.transcript },
                                     isPinned = isPinned,
-                                    eventDate = eventDate ?: existingNote.eventDate,
-                                    eventTime = eventTime ?: existingNote.eventTime,
-                                    eventType = eventType ?: existingNote.eventType,
-                                    calendarEventId = calendarEventId ?: existingNote.calendarEventId,
+                                    eventDate = if (data.containsKey("eventDate")) eventDate else existingNote.eventDate,
+                                    eventTime = if (data.containsKey("eventTime")) eventTime else existingNote.eventTime,
+                                    eventType = if (data.containsKey("eventType")) eventType else existingNote.eventType,
+                                    calendarEventId = if (data.containsKey("calendarEventId")) calendarEventId else existingNote.calendarEventId,
                                     calendarSynced = calendarSynced || existingNote.calendarSynced,
-                                    recurrenceRule = recurrenceRule ?: existingNote.recurrenceRule,
-                                    recurrenceLabel = recurrenceLabel ?: existingNote.recurrenceLabel
+                                    recurrenceRule = if (data.containsKey("recurrenceRule")) recurrenceRule else existingNote.recurrenceRule,
+                                    recurrenceLabel = if (data.containsKey("recurrenceLabel")) recurrenceLabel else existingNote.recurrenceLabel
                                 )
                                 noteDao.updateNote(updated)
                             }

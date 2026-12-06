@@ -74,6 +74,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+
+        // One-time smart AI reclassification of existing notes & routine reminders
+        viewModelScope.launch {
+            if (!settingsRepo.hasRunSmartReorgV1()) {
+                notes.collect { currentNotes ->
+                    if (currentNotes.isNotEmpty() && !settingsRepo.hasRunSmartReorgV1() && settingsRepo.getAllKeys().isNotEmpty()) {
+                        settingsRepo.markSmartReorgV1Done()
+                        val results = geminiClient.batchReclassifyNotes(currentNotes, settingsRepo)
+                        for (item in results) {
+                            val existing = currentNotes.find { it.id.toString() == item.id } ?: continue
+                            val newCat = item.category.ifBlank { existing.category }
+                            val shouldClearDate = !existing.eventDate.isNullOrBlank() && !item.isImportantDate
+                            if (newCat != existing.category || shouldClearDate) {
+                                val updated = if (shouldClearDate) {
+                                    existing.copy(
+                                        category = newCat,
+                                        eventDate = null,
+                                        eventTime = null,
+                                        eventType = null,
+                                        recurrenceRule = null,
+                                        recurrenceLabel = null
+                                    )
+                                } else {
+                                    existing.copy(category = newCat)
+                                }
+                                noteDao.updateNote(updated)
+                                syncManager.pushNoteToCloud(updated)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private val _searchQuery = MutableStateFlow("")
