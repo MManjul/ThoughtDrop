@@ -74,39 +74,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
-
-        // One-time smart AI reclassification of existing notes & routine reminders
-        viewModelScope.launch {
-            if (!settingsRepo.hasRunSmartReorgV1()) {
-                notes.collect { currentNotes ->
-                    if (currentNotes.isNotEmpty() && !settingsRepo.hasRunSmartReorgV1() && settingsRepo.getAllKeys().isNotEmpty()) {
-                        settingsRepo.markSmartReorgV1Done()
-                        val results = geminiClient.batchReclassifyNotes(currentNotes, settingsRepo)
-                        for (item in results) {
-                            val existing = currentNotes.find { it.id.toString() == item.id } ?: continue
-                            val newCat = item.category.ifBlank { existing.category }
-                            val shouldClearDate = !existing.eventDate.isNullOrBlank() && !item.isImportantDate
-                            if (newCat != existing.category || shouldClearDate) {
-                                val updated = if (shouldClearDate) {
-                                    existing.copy(
-                                        category = newCat,
-                                        eventDate = null,
-                                        eventTime = null,
-                                        eventType = null,
-                                        recurrenceRule = null,
-                                        recurrenceLabel = null
-                                    )
-                                } else {
-                                    existing.copy(category = newCat)
-                                }
-                                noteDao.updateNote(updated)
-                                syncManager.pushNoteToCloud(updated)
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -161,6 +128,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val recordingState: StateFlow<RecordingState> = voiceRecorder.recordingState
     val playbackState: StateFlow<PlaybackState> = audioPlayer.playbackState
+
+    init {
+        // One-time smart AI reclassification of existing notes & routine reminders
+        viewModelScope.launch {
+            if (!settingsRepo.hasRunSmartReorgV1()) {
+                try {
+                    val currentNotes = noteDao.getAllNotes().first {
+                        it.isNotEmpty() && settingsRepo.getAllKeys().isNotEmpty()
+                    }
+                    if (!settingsRepo.hasRunSmartReorgV1()) {
+                        val results = geminiClient.batchReclassifyNotes(currentNotes, settingsRepo)
+                        if (results.isNotEmpty()) {
+                            settingsRepo.markSmartReorgV1Done()
+                            for (item in results) {
+                                val existing = currentNotes.find { it.id.toString() == item.id } ?: continue
+                                val newCat = item.category.ifBlank { existing.category }
+                                val shouldClearDate = !existing.eventDate.isNullOrBlank() && !item.isImportantDate
+                                if (newCat != existing.category || shouldClearDate) {
+                                    val updated = if (shouldClearDate) {
+                                        existing.copy(
+                                            category = newCat,
+                                            eventDate = null,
+                                            eventTime = null,
+                                            eventType = null,
+                                            recurrenceRule = null,
+                                            recurrenceLabel = null
+                                        )
+                                    } else {
+                                        existing.copy(category = newCat)
+                                    }
+                                    noteDao.updateNote(updated)
+                                    syncManager.pushNoteToCloud(updated)
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e("MainViewModel", "One-time smart reorg failed: ${e.message}", e)
+                }
+            }
+        }
+    }
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
