@@ -729,7 +729,8 @@ Return ONLY JSON: {"entries":[{
 
         var lastError: Exception? = null
         for (entry in pool) {
-            for (model in listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest")) {
+            var shouldTryNextKey = false
+            for (model in listOf("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash")) {
                 try {
                     val request = Request.Builder()
                         .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
@@ -740,6 +741,7 @@ Return ONLY JSON: {"entries":[{
                         if (!resp.isSuccessful) {
                             Log.w(TAG, "Health batch HTTP ${resp.code} on $model: ${bodyStr?.take(220)}")
                             lastError = IllegalStateException("HTTP ${resp.code}")
+                            if (resp.code == 429 || resp.code == 403) shouldTryNextKey = true
                             return@use null
                         }
                         if (bodyStr.isNullOrBlank()) return@use null
@@ -807,6 +809,7 @@ Return ONLY JSON: {"entries":[{
                     lastError = e
                 }
             }
+            if (!shouldTryNextKey) break
         }
         Result.failure(lastError ?: IllegalStateException("Failed to analyze health documents."))
     }

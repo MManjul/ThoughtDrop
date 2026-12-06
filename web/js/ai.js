@@ -647,7 +647,7 @@ Return ONLY JSON: {"entries":[{
   let lastError = null;
   for (const entry of pool) {
     if (entry.isExhausted) continue;
-    for (const modelName of ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']) {
       try {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
         const response = await fetch(endpoint, {
