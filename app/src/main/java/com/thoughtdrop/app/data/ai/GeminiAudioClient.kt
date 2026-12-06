@@ -963,4 +963,80 @@ Return ONLY raw valid JSON.
         }
         Result.failure(lastError ?: IllegalStateException("Failed to analyze health document."))
     }
+
+    data class HealthReportNarrative(
+        val overallSummary: String = "",
+        val improvements: List<String> = emptyList(),
+        val needsAttention: List<String> = emptyList(),
+        val doctorQuestions: List<String> = emptyList()
+    )
+
+    suspend fun generateHealthRangeReport(
+        startDate: String,
+        endDate: String,
+        statsText: String,
+        settingsRepo: SettingsRepository
+    ): Result<HealthReportNarrative> = withContext(Dispatchers.IO) {
+        val pool = settingsRepo.getAllKeys().filter { !it.isExhausted }
+            .ifEmpty { settingsRepo.getAllKeys() }
+        if (pool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No Gemini API key configured in Settings."))
+        }
+
+        val prompt = """
+You are a clear, supportive personal health analyst.
+Based ONLY on the verified patient stats from $startDate to $endDate below, produce a concise, doctor-friendly summary. Do NOT invent any numbers not in the data.
+
+Stats:
+$statsText
+
+Return ONLY raw JSON:
+{
+  "overallSummary": "2-3 sentence overview of how health trended in this period",
+  "improvements": ["bullet 1", "bullet 2"],
+  "needsAttention": ["bullet 1", "bullet 2"],
+  "doctorQuestions": ["question 1", "question 2"]
+}
+        """.trimIndent()
+
+        val payload = mapOf(
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to prompt)))),
+            "generationConfig" to mapOf("temperature" to 0.2, "responseMimeType" to "application/json")
+        )
+
+        var lastError: Exception? = null
+        for (entry in pool) {
+            var shouldTryNextKey = false
+            for (model in listOf("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash")) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                        .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val parsed = client.newCall(request).execute().use { resp ->
+                        val bodyStr = resp.body?.string()
+                        if (!resp.isSuccessful) {
+                            lastError = IllegalStateException("HTTP ${resp.code}")
+                            if (resp.code == 429 || resp.code == 403) shouldTryNextKey = true
+                            return@use null
+                        }
+                        val root = gson.fromJson(bodyStr ?: return@use null, JsonObject::class.java)
+                        val text = root.getAsJsonArray("candidates")
+                            ?.get(0)?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.get(0)?.asJsonObject
+                            ?.get("text")?.asString ?: return@use null
+                        val cleaned = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                        gson.fromJson(cleaned, HealthReportNarrative::class.java)
+                    }
+                    if (parsed != null) return@withContext Result.success(parsed)
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            if (!shouldTryNextKey) break
+        }
+        Result.failure(lastError ?: IllegalStateException("Failed to generate health report."))
+    }
 }

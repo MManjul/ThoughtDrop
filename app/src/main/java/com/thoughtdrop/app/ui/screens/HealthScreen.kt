@@ -175,7 +175,10 @@ fun LazyListScope.healthDashboardSection(
     item(key = "health_header_and_controls") {
         val context = LocalContext.current
         var quickText by remember { mutableStateOf("") }
+        var showReportPanel by remember { mutableStateOf(false) }
         val pendingAttachments by viewModel.pendingHealthAttachments.collectAsState()
+        val healthReport by viewModel.healthReport.collectAsState()
+        val healthReportLoading by viewModel.healthReportLoading.collectAsState()
 
         val docPicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -241,27 +244,69 @@ fun LazyListScope.healthDashboardSection(
                     Text("Adaptive Fasting/PP/HbA1c, BP & Lab PDFs", fontSize = 12.sp, color = TextSecondary)
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = accentAmber,
-                    modifier = Modifier.clickable {
-                        val brief = buildDoctorCallBrief(entries)
-                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, brief)
-                        }
-                        context.startActivity(Intent.createChooser(sendIntent, "Share Doctor Call Brief"))
-                    }
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x2838BDF8),
+                        border = BorderStroke(1.dp, Color(0x6638BDF8)),
+                        modifier = Modifier.clickable { showReportPanel = !showReportPanel }
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-                        Text("Doctor Brief", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        Text(
+                            text = "📊 Report",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFBAE6FD),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = accentAmber,
+                        modifier = Modifier.clickable {
+                            val brief = buildDoctorCallBrief(entries)
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, brief)
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share Doctor Call Brief"))
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                            Text("Brief", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        }
                     }
                 }
+            }
+
+            if (showReportPanel) {
+                HealthRangeReportCard(
+                    report = healthReport,
+                    isLoading = healthReportLoading,
+                    onGenerate = { s, e -> viewModel.generateHealthReport(s, e) },
+                    onExportPdf = { r ->
+                        com.thoughtdrop.app.ui.util.PdfExportUtils.exportHealthReportAsPdf(
+                            context = context,
+                            startDate = r.startDate,
+                            endDate = r.endDate,
+                            fastingAvg = r.fastingAvg,
+                            ppAvg = r.ppAvg,
+                            bpAvg = r.bpAvg,
+                            hba1cRange = r.hba1cRange,
+                            overallSummary = r.narrative.overallSummary,
+                            improvements = r.narrative.improvements,
+                            needsAttention = r.narrative.needsAttention,
+                            doctorQuestions = r.narrative.doctorQuestions,
+                            entries = r.entries
+                        )
+                    },
+                    onClose = { showReportPanel = false }
+                )
             }
 
             // Capture Card
@@ -1030,5 +1075,108 @@ private fun MetricChip(text: String, color: Color) {
             color = color,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
         )
+    }
+}
+
+@Composable
+private fun HealthRangeReportCard(
+    report: MainViewModel.HealthRangeReportResult?,
+    isLoading: Boolean,
+    onGenerate: (String, String) -> Unit,
+    onExportPdf: (MainViewModel.HealthRangeReportResult) -> Unit,
+    onClose: () -> Unit
+) {
+    val sdf = remember { java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US) }
+    var endDate by remember { mutableStateOf(sdf.format(java.util.Date())) }
+    var startDate by remember { mutableStateOf(sdf.format(java.util.Date(System.currentTimeMillis() - 30L * 86400000L))) }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color(0xDD0C1822),
+        border = BorderStroke(1.5.dp, HealthCyan),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("📊 Date-Range Health Report", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF7DD3FC))
+                Text("✕", fontSize = 15.sp, color = TextSecondary, modifier = Modifier.clickable { onClose() })
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(7 to "7D", 30 to "30D", 90 to "3M", 180 to "6M").forEach { (days, label) ->
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = CardGlass,
+                        border = BorderStroke(1.dp, CardBorder),
+                        modifier = Modifier.clickable {
+                            endDate = sdf.format(java.util.Date())
+                            startDate = sdf.format(java.util.Date(System.currentTimeMillis() - days.toLong() * 86400000L))
+                        }
+                    ) {
+                        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextSecondary, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = startDate,
+                    onValueChange = { startDate = it },
+                    label = { Text("Start (YYYY-MM-DD)", fontSize = 10.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = endDate,
+                    onValueChange = { endDate = it },
+                    label = { Text("End (YYYY-MM-DD)", fontSize = 10.5.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Button(
+                onClick = { onGenerate(startDate.trim(), endDate.trim()) },
+                enabled = !isLoading,
+                colors = ButtonDefaults.buttonColors(containerColor = HealthCyan, contentColor = Color.Black),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (isLoading) "Generating Report…" else "✦ Generate Report", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+            }
+
+            if (report != null) {
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiMiniCard("Fasting Avg", report.fastingAvg?.let { "$it" } ?: "—", "mg/dL", HealthCyan, Modifier.weight(1f))
+                    KpiMiniCard("PP Avg", report.ppAvg?.let { "$it" } ?: "—", "mg/dL", HealthAmber, Modifier.weight(1f))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KpiMiniCard("BP Avg", report.bpAvg ?: "—", "mmHg", HealthCoral, Modifier.weight(1f))
+                    KpiMiniCard("HbA1c / Target", report.hba1cRange ?: report.targetPct?.let { "$it%" } ?: "—", "${report.entries.size} logs", HealthEmerald, Modifier.weight(1f))
+                }
+                if (report.narrative.overallSummary.isNotBlank()) {
+                    Text(report.narrative.overallSummary, fontSize = 12.5.sp, color = TextPrimary, lineHeight = 18.sp)
+                }
+                if (report.narrative.improvements.isNotEmpty()) {
+                    Text("✓ What Improved:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HealthEmerald)
+                    report.narrative.improvements.forEach { Text("• $it", fontSize = 11.5.sp, color = Color(0xFFCBD5E1)) }
+                }
+                if (report.narrative.needsAttention.isNotEmpty()) {
+                    Text("⚠ Needs Attention:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HealthAmber)
+                    report.narrative.needsAttention.forEach { Text("• $it", fontSize = 11.5.sp, color = Color(0xFFCBD5E1)) }
+                }
+                if (report.narrative.doctorQuestions.isNotEmpty()) {
+                    Text("🩺 Questions for Doctor:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HealthCyan)
+                    report.narrative.doctorQuestions.forEach { Text("• $it", fontSize = 11.5.sp, color = Color(0xFFCBD5E1)) }
+                }
+                Button(
+                    onClick = { onExportPdf(report) },
+                    colors = ButtonDefaults.buttonColors(containerColor = HealthAmber, contentColor = Color.Black),
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Text("📄 Export PDF", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+        }
     }
 }

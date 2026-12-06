@@ -264,3 +264,87 @@ function escapeHtml(text) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
 }
+
+
+export function exportHealthReportPdf({ startDate, endDate, stats, narrative, entries }) {
+  const rowsHtml = entries.map(e => {
+    const metrics = [
+      e.fastingMgDl ? `Fasting: ${e.fastingMgDl} mg/dL` : '',
+      e.ppMgDl ? `PP: ${e.ppMgDl} mg/dL` : '',
+      (!e.fastingMgDl && !e.ppMgDl && e.sugarMgDl) ? `Sugar: ${e.sugarMgDl} mg/dL` : '',
+      (e.systolic && e.diastolic) ? `BP: ${e.systolic}/${e.diastolic}` : '',
+      e.hba1c ? `HbA1c: ${e.hba1c}%` : ''
+    ].filter(Boolean).join(' · ');
+    return `
+      <tr>
+        <td>${escapeHtml(e.dateStr)}</td>
+        <td><strong>${escapeHtml(e.title)}</strong>${e.providerName ? `<br><small>${escapeHtml(e.providerName)}</small>` : ''}</td>
+        <td>${escapeHtml(metrics || e.entryType)}</td>
+        <td>${escapeHtml(e.summary || '')}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Health Report (${escapeHtml(startDate)} to ${escapeHtml(endDate)})</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 28px; line-height: 1.5; }
+    .hdr { border-bottom: 3px solid #0ea5e9; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-end; }
+    h1 { margin: 0; font-size: 22px; color: #0f172a; }
+    .sub { color: #475569; font-size: 13px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 18px; }
+    .kpi { border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px; background: #f8fafc; }
+    .kpi .lbl { font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 700; }
+    .kpi .val { font-size: 17px; font-weight: 800; margin-top: 4px; }
+    .sec { margin-bottom: 16px; }
+    .sec h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: #0369a1; border-bottom: 1px solid #e2e8f0; padding-bottom: 4px; }
+    ul { margin: 6px 0; padding-left: 18px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    th, td { border: 1px solid #e2e8f0; padding: 7px 8px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-weight: 700; }
+    .disc { margin-top: 20px; font-size: 11px; color: #64748b; }
+    @media print { body { margin: 12mm; } }
+  </style>
+</head>
+<body>
+  <div class="hdr">
+    <div>
+      <h1>🩺 ThoughtDrop Health Report</h1>
+      <div class="sub">Period: <strong>${escapeHtml(startDate)}</strong> to <strong>${escapeHtml(endDate)}</strong> · ${entries.length} records</div>
+    </div>
+    <div class="sub">Generated ${new Date().toLocaleDateString()}</div>
+  </div>
+  <div class="kpi-grid">
+    <div class="kpi"><div class="lbl">Fasting Avg</div><div class="val">${stats.fastingAvg ?? '—'} ${stats.fastingAvg ? 'mg/dL' : ''}</div></div>
+    <div class="kpi"><div class="lbl">PP Avg</div><div class="val">${stats.ppAvg ?? '—'} ${stats.ppAvg ? 'mg/dL' : ''}</div></div>
+    <div class="kpi"><div class="lbl">BP Avg</div><div class="val">${stats.bpAvg || '—'}</div></div>
+    <div class="kpi"><div class="lbl">HbA1c Trend</div><div class="val">${stats.hba1cRange || '—'}</div></div>
+  </div>
+  ${narrative?.overallSummary ? `<div class="sec"><h2>Overall Summary</h2><p style="font-size:13px">${escapeHtml(narrative.overallSummary)}</p></div>` : ''}
+  ${narrative?.improvements?.length ? `<div class="sec"><h2>What Improved</h2><ul>${narrative.improvements.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>` : ''}
+  ${narrative?.needsAttention?.length ? `<div class="sec"><h2>Needs Attention</h2><ul>${narrative.needsAttention.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>` : ''}
+  ${narrative?.doctorQuestions?.length ? `<div class="sec"><h2>Questions for Doctor</h2><ul>${narrative.doctorQuestions.map(i => `<li>${escapeHtml(i)}</li>`).join('')}</ul></div>` : ''}
+  <div class="sec">
+    <h2>Chronological History</h2>
+    <table>
+      <thead><tr><th>Date</th><th>Entry / Provider</th><th>Key Vitals</th><th>Summary</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>
+  <div class="disc">Informational health summary generated from user-logged records. Not a medical diagnosis.</div>
+  <script>window.onload = () => { setTimeout(() => window.print(), 250); };</script>
+</body>
+</html>`;
+
+  const printWindow = window.open('', '_blank', 'width=920,height=900');
+  if (printWindow) {
+    printWindow.document.open();
+    printWindow.document.write(html);
+    printWindow.document.close();
+  } else {
+    alert("Please allow popups to export the PDF.");
+  }
+}

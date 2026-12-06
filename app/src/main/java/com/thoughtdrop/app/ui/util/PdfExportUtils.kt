@@ -286,6 +286,78 @@ object PdfExportUtils {
         """.trimIndent()
     }
 
+    fun exportHealthReportAsPdf(
+        context: Context,
+        startDate: String,
+        endDate: String,
+        fastingAvg: Int?,
+        ppAvg: Int?,
+        bpAvg: String?,
+        hba1cRange: String?,
+        overallSummary: String,
+        improvements: List<String>,
+        needsAttention: List<String>,
+        doctorQuestions: List<String>,
+        entries: List<com.thoughtdrop.app.data.model.HealthEntryEntity>
+    ) {
+        val webView = WebView(context)
+        val rows = entries.joinToString("") { e ->
+            val metrics = listOfNotNull(
+                e.fastingMgDl?.let { "Fasting: $it mg/dL" },
+                e.ppMgDl?.let { "PP: $it mg/dL" },
+                if (e.fastingMgDl == null && e.ppMgDl == null) e.sugarMgDl?.let { "Sugar: $it mg/dL" } else null,
+                if (e.systolic != null && e.diastolic != null) "BP: ${e.systolic}/${e.diastolic}" else null,
+                e.hba1c?.let { "HbA1c: $it%" }
+            ).joinToString(" · ")
+            "<tr><td>${escapeHtml(e.dateStr)}</td><td><b>${escapeHtml(e.title)}</b></td><td>${escapeHtml(metrics.ifBlank { e.entryType })}</td><td>${escapeHtml(e.summary)}</td></tr>"
+        }
+        val html = """
+        <!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+        body{font-family:sans-serif;color:#0f172a;margin:24px;line-height:1.45;}
+        .hdr{border-bottom:3px solid #0ea5e9;padding-bottom:10px;margin-bottom:16px;}
+        h1{margin:0;font-size:20px;} .sub{color:#475569;font-size:12px;}
+        .kpis{display:flex;gap:10px;margin-bottom:14px;}
+        .kpi{flex:1;border:1px solid #cbd5e1;border-radius:8px;padding:8px;background:#f8fafc;}
+        .lbl{font-size:10px;color:#64748b;font-weight:700;text-transform:uppercase;}
+        .val{font-size:16px;font-weight:800;margin-top:2px;}
+        h2{font-size:13px;color:#0369a1;border-bottom:1px solid #e2e8f0;padding-bottom:3px;margin-top:14px;}
+        ul{margin:5px 0;padding-left:18px;font-size:12px;}
+        table{width:100%;border-collapse:collapse;font-size:11px;margin-top:8px;}
+        th,td{border:1px solid #e2e8f0;padding:6px;text-align:left;vertical-align:top;}
+        th{background:#f1f5f9;}
+        </style></head><body>
+        <div class="hdr"><h1>🩺 ThoughtDrop Health Report</h1><div class="sub">Period: ${escapeHtml(startDate)} to ${escapeHtml(endDate)} · ${entries.size} records</div></div>
+        <div class="kpis">
+          <div class="kpi"><div class="lbl">Fasting Avg</div><div class="val">${fastingAvg?.let { "$it mg/dL" } ?: "—"}</div></div>
+          <div class="kpi"><div class="lbl">PP Avg</div><div class="val">${ppAvg?.let { "$it mg/dL" } ?: "—"}</div></div>
+          <div class="kpi"><div class="lbl">BP Avg</div><div class="val">${bpAvg ?: "—"}</div></div>
+          <div class="kpi"><div class="lbl">HbA1c</div><div class="val">${hba1cRange ?: "—"}</div></div>
+        </div>
+        ${if (overallSummary.isNotBlank()) "<h2>Overall Summary</h2><p style='font-size:12px'>${escapeHtml(overallSummary)}</p>" else ""}
+        ${if (improvements.isNotEmpty()) "<h2>What Improved</h2><ul>${improvements.joinToString("") { "<li>${escapeHtml(it)}</li>" }}</ul>" else ""}
+        ${if (needsAttention.isNotEmpty()) "<h2>Needs Attention</h2><ul>${needsAttention.joinToString("") { "<li>${escapeHtml(it)}</li>" }}</ul>" else ""}
+        ${if (doctorQuestions.isNotEmpty()) "<h2>Questions for Doctor</h2><ul>${doctorQuestions.joinToString("") { "<li>${escapeHtml(it)}</li>" }}</ul>" else ""}
+        <h2>Chronological History</h2>
+        <table><thead><tr><th>Date</th><th>Entry</th><th>Vitals</th><th>Summary</th></tr></thead><tbody>$rows</tbody></table>
+        </body></html>
+        """.trimIndent()
+
+        webView.settings.javaScriptEnabled = false
+        webView.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+                val adapter = webView.createPrintDocumentAdapter("ThoughtDrop_Health_${startDate}_$endDate")
+                val attrs = PrintAttributes.Builder()
+                    .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+                    .setResolution(PrintAttributes.Resolution("pdf", "pdf", 300, 300))
+                    .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+                    .build()
+                printManager?.print("ThoughtDrop Health Report ($startDate to $endDate)", adapter, attrs)
+            }
+        }
+        webView.loadDataWithBaseURL(null, html, "text/html; charset=UTF-8", "UTF-8", null)
+    }
+
     private fun escapeHtml(text: String): String {
         return text
             .replace("&", "&amp;")

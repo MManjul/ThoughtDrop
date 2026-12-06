@@ -695,3 +695,76 @@ Return ONLY JSON: {"entries":[{
   }
   throw lastError || new Error("Failed to analyze health document with Gemini.");
 }
+
+/**
+ * Generate a token-light clinical narrative for a Date-Range Health Report
+ * using pre-computed exact stats (zero hallucinated numbers).
+ */
+export async function generateHealthRangeReport({ startDate, endDate, statsText }) {
+  let pool = getGeminiKeys();
+  if (pool.length === 0) {
+    throw new Error("No Gemini API keys found. Add a Gemini key in Settings (⚙).");
+  }
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
+  }
+
+  const prompt = `
+You are a clear, supportive personal health analyst.
+Based ONLY on the verified patient stats from ${startDate} to ${endDate} below, produce a concise, doctor-friendly summary. Do NOT invent any numbers not in the data.
+
+Stats:
+${statsText}
+
+Return ONLY JSON:
+{
+  "overallSummary": "2-3 sentence overview of how health trended in this period",
+  "improvements": ["bullet 1", "bullet 2"],
+  "needsAttention": ["bullet 1", "bullet 2"],
+  "doctorQuestions": ["question 1", "question 2"]
+}`.trim();
+
+  const requestBody = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: "application/json"
+    }
+  };
+
+  let lastError = null;
+  for (const entry of pool) {
+    if (entry.isExhausted) continue;
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          lastError = new Error(errData.error?.message || `HTTP ${response.status}`);
+          continue;
+        }
+        const data = await response.json();
+        const usage = data.usageMetadata || {};
+        recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
+
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = extractAndParseJson(rawText);
+        return {
+          overallSummary: parsed.overallSummary || '',
+          improvements: Array.isArray(parsed.improvements) ? parsed.improvements : [],
+          needsAttention: Array.isArray(parsed.needsAttention) ? parsed.needsAttention : [],
+          doctorQuestions: Array.isArray(parsed.doctorQuestions) ? parsed.doctorQuestions : []
+        };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+  throw lastError || new Error("Failed to generate health report.");
+}

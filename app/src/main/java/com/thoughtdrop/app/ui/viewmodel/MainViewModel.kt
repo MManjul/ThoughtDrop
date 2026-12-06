@@ -840,6 +840,83 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    data class HealthRangeReportResult(
+        val startDate: String,
+        val endDate: String,
+        val fastingAvg: Int?,
+        val ppAvg: Int?,
+        val bpAvg: String?,
+        val hba1cRange: String?,
+        val targetPct: Int?,
+        val narrative: GeminiAudioClient.HealthReportNarrative,
+        val entries: List<HealthEntryEntity>
+    )
+
+    private val _healthReportLoading = MutableStateFlow(false)
+    val healthReportLoading: StateFlow<Boolean> = _healthReportLoading.asStateFlow()
+
+    private val _healthReport = MutableStateFlow<HealthRangeReportResult?>(null)
+    val healthReport: StateFlow<HealthRangeReportResult?> = _healthReport.asStateFlow()
+
+    fun generateHealthReport(startDate: String, endDate: String) {
+        val inRange = healthEntries.value
+            .filter { it.dateStr in startDate..endDate }
+            .sortedBy { it.recordedAt }
+        if (inRange.isEmpty()) {
+            _healthError.value = "No health entries found between $startDate and $endDate."
+            return
+        }
+        viewModelScope.launch {
+            _healthReportLoading.value = true
+            _healthError.value = null
+
+            val fVals = inRange.mapNotNull {
+                it.fastingMgDl ?: if ((it.sugarContext ?: "").contains("fast", true)) it.sugarMgDl else null
+            }
+            val pVals = inRange.mapNotNull {
+                it.ppMgDl ?: if ((it.sugarContext ?: "").contains("post", true) || (it.sugarContext ?: "").contains("pp", true)) it.sugarMgDl else null
+            }
+            val bps = inRange.filter { it.systolic != null && it.diastolic != null }
+            val hba1cs = inRange.mapNotNull { it.hba1c }
+
+            val fAvg = if (fVals.isNotEmpty()) fVals.average().toInt() else null
+            val pAvg = if (pVals.isNotEmpty()) pVals.average().toInt() else null
+            val bpAvg = if (bps.isNotEmpty()) "${bps.mapNotNull { it.systolic }.average().toInt()}/${bps.mapNotNull { it.diastolic }.average().toInt()}" else null
+            val hba1cRange = when {
+                hba1cs.size >= 2 -> "${hba1cs.first()}% → ${hba1cs.last()}%"
+                hba1cs.size == 1 -> "${hba1cs.first()}%"
+                else -> null
+            }
+            val inTarget = fVals.count { it in 70..130 } + pVals.count { it in 70..160 }
+            val totalSugar = fVals.size + pVals.size
+            val targetPct = if (totalSugar > 0) (inTarget * 100) / totalSugar else null
+
+            val statsText = buildString {
+                appendLine("Records ($startDate to $endDate): ${inRange.size}")
+                if (fAvg != null) appendLine("Fasting (${fVals.size}): Avg $fAvg, Min ${fVals.min()}, Max ${fVals.max()}")
+                if (pAvg != null) appendLine("PP (${pVals.size}): Avg $pAvg, Min ${pVals.min()}, Max ${pVals.max()}")
+                if (targetPct != null) appendLine("In Target: $targetPct%")
+                if (hba1cRange != null) appendLine("HbA1c: $hba1cRange")
+                if (bpAvg != null) appendLine("BP Avg: $bpAvg")
+                inRange.takeLast(6).forEach { appendLine("${it.dateStr}: ${it.title} — ${it.summary}") }
+            }
+
+            val res = geminiClient.generateHealthRangeReport(startDate, endDate, statsText, settingsRepo)
+            _healthReportLoading.value = false
+            res.onSuccess { narrative ->
+                _healthReport.value = HealthRangeReportResult(
+                    startDate, endDate, fAvg, pAvg, bpAvg, hba1cRange, targetPct, narrative, inRange
+                )
+            }.onFailure { err ->
+                _healthError.value = err.message ?: "Failed to generate health report."
+            }
+        }
+    }
+
+    fun clearHealthReport() {
+        _healthReport.value = null
+    }
+
     override fun onCleared() {
         super.onCleared()
         audioPlayer.stop()

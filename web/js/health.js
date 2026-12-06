@@ -7,7 +7,8 @@
  * - Multimodal PDF & Photo Analyzer + Date-by-Date Timeline + Doctor Call Brief
  */
 
-import { analyzeHealthDocument } from './ai.js';
+import { analyzeHealthDocument, generateHealthRangeReport } from './ai.js';
+import { exportHealthReportPdf } from './pdf.js';
 import {
   saveHealthEntry,
   deleteHealthEntry,
@@ -21,6 +22,11 @@ let activeHealthFilter = 'all';
 let activeChartRange = '30d'; // '7d' | '30d' | 'all'
 let pendingDrafts = [];
 let pendingFiles = []; // Array of File objects (supports multiple PDFs & photos)
+let reportOpen = false;
+let reportStart = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+let reportEnd = new Date().toISOString().slice(0, 10);
+let reportLoading = false;
+let reportResult = null; // { startDate, endDate, stats, narrative, entries }
 
 function esc(str) {
   return String(str || '')
@@ -416,10 +422,17 @@ function renderHealthDashboard() {
           Drop any Lab PDF, Glucometer photo, BP monitor, or Prescription — AI builds adaptive Fasting/PP/HbA1c graphs and condition groups automatically.
         </p>
       </div>
-      <button class="btn-amber" id="copy-doctor-brief-btn" title="Copy single-glance summary for your doctor call">
-        📋 Doctor Call Brief
-      </button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="health-upload-btn" id="open-health-report-btn" type="button" title="Generate detailed date-range health report">
+          📊 Health Report
+        </button>
+        <button class="btn-amber" id="copy-doctor-brief-btn" title="Copy single-glance summary for your doctor call">
+          📋 Doctor Call Brief
+        </button>
+      </div>
     </div>
+
+    ${reportOpen ? renderHealthReportPanel() : ''}
 
     <div class="health-capture-card">
       <input type="file" id="health-file-input" accept="image/*,application/pdf,.pdf" multiple style="display:none;">
@@ -777,6 +790,50 @@ function bindHealthDomEvents() {
     });
   });
 
+  document.getElementById('open-health-report-btn')?.addEventListener('click', () => {
+    reportOpen = !reportOpen;
+    renderHealthDashboard();
+  });
+
+  document.getElementById('close-health-report-btn')?.addEventListener('click', () => {
+    reportOpen = false;
+    renderHealthDashboard();
+  });
+
+  document.querySelectorAll('[data-report-preset]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const days = Number(btn.dataset.reportPreset);
+      reportEnd = new Date().toISOString().slice(0, 10);
+      reportStart = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+      renderHealthDashboard();
+    });
+  });
+
+  document.getElementById('run-health-report-btn')?.addEventListener('click', async () => {
+    reportStart = document.getElementById('report-start-date')?.value || reportStart;
+    reportEnd = document.getElementById('report-end-date')?.value || reportEnd;
+    const { inRange, stats, statsText } = computeRangeStats(allHealthEntries, reportStart, reportEnd);
+    if (inRange.length === 0) {
+      alert(`No health entries found between ${reportStart} and ${reportEnd}.`);
+      return;
+    }
+    reportLoading = true;
+    renderHealthDashboard();
+    try {
+      const narrative = await generateHealthRangeReport({ startDate: reportStart, endDate: reportEnd, statsText });
+      reportResult = { startDate: reportStart, endDate: reportEnd, stats, narrative, entries: inRange };
+    } catch (err) {
+      alert(`Report failed: ${err.message}`);
+    } finally {
+      reportLoading = false;
+      renderHealthDashboard();
+    }
+  });
+
+  document.getElementById('export-health-report-pdf-btn')?.addEventListener('click', () => {
+    if (reportResult) exportHealthReportPdf(reportResult);
+  });
+
   document.querySelectorAll('[data-delete-health]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.deleteHealth;
@@ -792,4 +849,99 @@ export function initHealthModule() {
     allHealthEntries = Array.isArray(entries) ? entries : [];
     renderHealthDashboard();
   });
+}
+
+function computeRangeStats(entries, startDate, endDate) {
+  const inRange = entries
+    .filter(e => (e.dateStr || '') >= startDate && (e.dateStr || '') <= endDate)
+    .slice()
+    .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
+
+  const { fastingPts, ppPts } = extractSugarSeries(inRange);
+  const fVals = fastingPts.map(p => p.val);
+  const pVals = ppPts.map(p => p.val);
+  const avg = arr => arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+
+  const bps = inRange.filter(e => e.systolic && e.diastolic);
+  const sysAvg = avg(bps.map(b => Number(b.systolic)));
+  const diaAvg = avg(bps.map(b => Number(b.diastolic)));
+
+  const hba1cs = inRange.filter(e => e.hba1c).map(e => Number(e.hba1c));
+  const hba1cRange = hba1cs.length >= 2
+    ? `${hba1cs[0]}% → ${hba1cs[hba1cs.length - 1]}%`
+    : (hba1cs.length === 1 ? `${hba1cValue(hba1cs[0])}%` : null);
+
+  const inTargetCount = fVals.filter(v => v >= 70 && v <= 130).length + pVals.filter(v => v >= 70 && v <= 160).length;
+  const totalSugarCount = fVals.length + pVals.length;
+  const targetPct = totalSugarCount > 0 ? Math.round((inTargetCount / totalSugarCount) * 100) : null;
+
+  const statsText = [
+    `Records in range (${startDate} to ${endDate}): ${inRange.length}`,
+    fVals.length ? `Fasting Sugar (${fVals.length} checks): Avg ${avg(fVals)} mg/dL (Min ${Math.min(...fVals)}, Max ${Math.max(...fVals)})` : null,
+    pVals.length ? `PP Sugar (${pVals.length} checks): Avg ${avg(pVals)} mg/dL (Min ${Math.min(...pVals)}, Max ${Math.max(...pVals)})` : null,
+    targetPct !== null ? `Sugar Readings in Target: ${targetPct}%` : null,
+    hba1cRange ? `HbA1c: ${hba1cRange}` : null,
+    sysAvg && diaAvg ? `Blood Pressure (${bps.length} checks): Avg ${sysAvg}/${diaAvg} mmHg` : null,
+    ...inRange.slice(-6).map(e => `Entry ${e.dateStr}: ${e.title} — ${e.summary}`)
+  ].filter(Boolean).join('\n');
+
+  return {
+    inRange,
+    stats: {
+      count: inRange.length,
+      fastingAvg: avg(fVals),
+      fastingMin: fVals.length ? Math.min(...fVals) : null,
+      fastingMax: fVals.length ? Math.max(...fVals) : null,
+      ppAvg: avg(pVals),
+      ppMin: pVals.length ? Math.min(...pVals) : null,
+      ppMax: pVals.length ? Math.max(...pVals) : null,
+      targetPct,
+      bpAvg: sysAvg && diaAvg ? `${sysAvg}/${diaAvg}` : null,
+      hba1cRange
+    },
+    statsText
+  };
+}
+
+function hba1cValue(v) {
+  return Number.isFinite(v) ? v : '';
+}
+
+function renderHealthReportPanel() {
+  const res = reportResult;
+  return `
+    <div class="health-draft-card" style="border-color: rgba(56,189,248,0.45); background: rgba(12, 24, 34, 0.9);">
+      <div class="health-draft-header" style="color: #7DD3FC;">
+        <strong>📊 Detailed Date-Range Health Report</strong>
+        <button type="button" id="close-health-report-btn" class="health-draft-close">✕</button>
+      </div>
+      <div class="health-field-row" style="align-items:flex-end; margin-bottom:12px;">
+        <label>Start Date <input type="date" id="report-start-date" value="${esc(reportStart)}"></label>
+        <label>End Date <input type="date" id="report-end-date" value="${esc(reportEnd)}"></label>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${[7, 30, 90, 180].map(d => `<button type="button" class="pill-btn" data-report-preset="${d}">${d >= 90 ? `${d/30}M` : `${d}D`}</button>`).join('')}
+          <button type="button" class="tap-orb-btn" id="run-health-report-btn" ${reportLoading ? 'disabled' : ''}>
+            ${reportLoading ? 'Generating…' : '✦ Generate Report'}
+          </button>
+        </div>
+      </div>
+      ${res ? `
+        <div style="border-top:1px solid rgba(255,255,255,0.1); padding-top:12px;">
+          <div class="health-kpi-grid" style="margin-bottom:12px;">
+            <div class="health-kpi-card"><div class="health-kpi-label">Fasting Avg</div><div class="health-kpi-value">${res.stats.fastingAvg ?? '—'} <span class="health-unit">${res.stats.fastingAvg ? 'mg/dL' : ''}</span></div></div>
+            <div class="health-kpi-card"><div class="health-kpi-label">PP Avg</div><div class="health-kpi-value">${res.stats.ppAvg ?? '—'} <span class="health-unit">${res.stats.ppAvg ? 'mg/dL' : ''}</span></div></div>
+            <div class="health-kpi-card"><div class="health-kpi-label">BP Avg</div><div class="health-kpi-value">${res.stats.bpAvg || '—'}</div></div>
+            <div class="health-kpi-card"><div class="health-kpi-label">HbA1c / Target</div><div class="health-kpi-value">${res.stats.hba1cRange || (res.stats.targetPct !== null ? `${res.stats.targetPct}%` : '—')}</div></div>
+          </div>
+          ${res.narrative.overallSummary ? `<p class="health-tl-summary" style="margin-bottom:10px;"><strong>Summary:</strong> ${esc(res.narrative.overallSummary)}</p>` : ''}
+          ${res.narrative.improvements?.length ? `<div style="margin-bottom:8px; font-size:12.5px;"><strong style="color:#6EE7B7;">✓ What Improved:</strong><ul>${res.narrative.improvements.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
+          ${res.narrative.needsAttention?.length ? `<div style="margin-bottom:8px; font-size:12.5px;"><strong style="color:#FCD34D;">⚠ Needs Attention:</strong><ul>${res.narrative.needsAttention.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
+          ${res.narrative.doctorQuestions?.length ? `<div style="margin-bottom:12px; font-size:12.5px;"><strong style="color:#7DD3FC;">🩺 Questions for Doctor:</strong><ul>${res.narrative.doctorQuestions.map(i => `<li>${esc(i)}</li>`).join('')}</ul></div>` : ''}
+          <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+            <button type="button" class="btn-amber" id="export-health-report-pdf-btn">📄 Export PDF</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
 }
