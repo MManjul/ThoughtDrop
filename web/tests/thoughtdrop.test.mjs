@@ -45,10 +45,10 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     localStorage.clear();
   });
 
-  test('resolves Hydrogen, Neon, and Flash Lite UI names to real Gemini API endpoints', () => {
-    assert.equal(resolveGeminiModelEndpoint('gemini-4-hydrogen'), 'gemini-2.5-flash');
-    assert.equal(resolveGeminiModelEndpoint('gemini-4-neon'), 'gemini-2.5-flash');
-    assert.equal(resolveGeminiModelEndpoint('gemini-3.5-flash-lite'), 'gemini-2.0-flash');
+  test('resolves Hydrogen, Neon, and Flash Lite UI names to live Gemini API endpoints', () => {
+    assert.equal(resolveGeminiModelEndpoint('gemini-4-hydrogen'), 'gemini-3.8-flash');
+    assert.equal(resolveGeminiModelEndpoint('gemini-4-neon'), 'gemini-3.5-flash-lite');
+    assert.equal(resolveGeminiModelEndpoint('gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
   });
 
   test('extractAndParseJson handles markdown fences and surrounding prose', () => {
@@ -89,7 +89,7 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     assert.equal(keys[0].isExhausted, false);
   });
 
-  test('falls back to gemini-2.0-flash on same key when gemini-2.5-flash returns 429', async () => {
+  test('falls back to gemini-3.8-flash on same key when gemini-3.5-flash-lite returns 429', async () => {
     localStorage.setItem('thoughtdrop_gemini_pool', JSON.stringify([
       { id: 'k1', key: 'AIzaKey1', label: 'Primary', isExhausted: false }
     ]));
@@ -98,11 +98,11 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     const calledEndpoints = [];
     globalThis.fetch = async (url) => {
       calledEndpoints.push(url);
-      if (url.includes('gemini-2.5-flash')) {
+      if (url.includes('gemini-3.5-flash-lite')) {
         return {
           ok: false,
           status: 429,
-          json: async () => ({ error: { message: 'Quota exceeded for gemini-2.5-flash' } })
+          json: async () => ({ error: { message: 'Quota exceeded for gemini-3.5-flash-lite' } })
         };
       }
       return {
@@ -116,7 +116,7 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
                 text: JSON.stringify({
                   title: 'Fallback Success',
                   category: 'Work',
-                  summary: 'Refined via 2.0-flash fallback.',
+                  summary: 'Refined via 3.8-flash fallback.',
                   keyPoints: ['Point A'],
                   actionItems: ['Action 1'],
                   isCalendarEvent: false
@@ -131,9 +131,9 @@ describe('ThoughtDrop AI Engine & Quota Pool Tests', () => {
     const result = await refineTextWithAI('Test raw note', 'Work');
     assert.equal(result.title, 'Fallback Success');
     assert.equal(calledEndpoints.length, 2);
-    assert.ok(calledEndpoints[0].includes('gemini-2.5-flash'));
-    assert.ok(calledEndpoints[1].includes('gemini-2.0-flash'));
-    // Key should NOT be marked exhausted because 2.0-flash succeeded on the same key
+    assert.ok(calledEndpoints[0].includes('gemini-3.5-flash-lite'));
+    assert.ok(calledEndpoints[1].includes('gemini-3.8-flash'));
+    // Key should NOT be marked exhausted because 3.8-flash succeeded on the same key
     assert.equal(getGeminiKeys()[0].isExhausted, false);
     assert.equal(getGeminiKeys()[0].totalTokens, 165);
   });

@@ -47,9 +47,9 @@ class GeminiAudioClient {
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(45, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(45, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
     private val gson = Gson()
@@ -297,18 +297,19 @@ class GeminiAudioClient {
 
         fun resolveApiModel(modelName: String): String {
             return when (modelName) {
-                "gemini-4-hydrogen", "gemini-4-neon" -> "gemini-2.5-flash"
-                "gemini-3.5-flash-lite" -> "gemini-2.0-flash"
-                else -> modelName.ifBlank { "gemini-2.5-flash" }
+                "gemini-4-hydrogen" -> "gemini-3.8-flash"
+                "gemini-4-neon", "gemini-3.5-flash-lite" -> "gemini-3.5-flash-lite"
+                "gemini-2.5-flash", "gemini-2.0-flash" -> "gemini-3.5-flash-lite"
+                else -> modelName.ifBlank { "gemini-3.5-flash-lite" }
             }
         }
 
-        // Prioritized Google Gemini API endpoints (mapped from UI model tiers)
+        // Prioritized live Google Gemini API endpoints (sub-second 3.5-flash-lite & 3.8-flash)
         val primaryApiModel = resolveApiModel(preferredModel)
         val validFallbackModels = listOf(
             primaryApiModel,
-            "gemini-2.5-flash",
-            "gemini-2.0-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
             "gemini-flash-latest"
         ).distinct()
 

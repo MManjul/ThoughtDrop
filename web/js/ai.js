@@ -219,17 +219,19 @@ export function extractAndParseJson(rawResponseText) {
 }
 
 /**
- * Map UI model names to real Google Gemini v1beta API endpoints
+ * Map UI model names to live Google Gemini v1beta API endpoints
  */
 export function resolveGeminiModelEndpoint(modelName) {
   switch (modelName) {
     case 'gemini-4-hydrogen':
+      return 'gemini-3.8-flash';
     case 'gemini-4-neon':
-      return 'gemini-2.5-flash';
     case 'gemini-3.5-flash-lite':
-      return 'gemini-2.0-flash';
+    case 'gemini-2.5-flash':
+    case 'gemini-2.0-flash':
+      return 'gemini-3.5-flash-lite';
     default:
-      return modelName || 'gemini-2.5-flash';
+      return modelName || 'gemini-3.5-flash-lite';
   }
 }
 
@@ -369,11 +371,11 @@ async function refineWithGemini(rawText, userCategory, preferredModel, audioAtta
   };
 
   const primaryTarget = resolveGeminiModelEndpoint(preferredModel);
-  // Prioritized real Google Gemini v1beta API endpoints
+  // Prioritized live Google Gemini v1beta API endpoints (fast 3.5-flash-lite & 3.8-flash)
   const modelCandidates = [
     primaryTarget,
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
+    'gemini-3.5-flash-lite',
+    'gemini-3.8-flash',
     'gemini-flash-latest'
   ].filter((v, i, a) => a.indexOf(v) === i);
 
