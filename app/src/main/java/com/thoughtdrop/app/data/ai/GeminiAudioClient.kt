@@ -607,25 +607,25 @@ class GeminiAudioClient {
                     .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
                     .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
-                client.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) continue
-                    val bodyStr = resp.body?.string() ?: continue
+                val parsedResults = client.newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val bodyStr = resp.body?.string() ?: return@use null
                     val root = gson.fromJson(bodyStr, JsonObject::class.java)
                     val text = root.getAsJsonArray("candidates")
                         ?.get(0)?.asJsonObject
                         ?.getAsJsonObject("content")
                         ?.getAsJsonArray("parts")
                         ?.get(0)?.asJsonObject
-                        ?.get("text")?.asString ?: continue
+                        ?.get("text")?.asString ?: return@use null
                     val cleaned = text.trim()
                         .removePrefix("```json")
                         .removePrefix("```")
                         .removeSuffix("```")
                         .trim()
-                    val parsed = gson.fromJson(cleaned, ReclassifyResponse::class.java)
-                    if (parsed?.results?.isNotEmpty() == true) {
-                        return@withContext parsed.results
-                    }
+                    gson.fromJson(cleaned, ReclassifyResponse::class.java)?.results
+                }
+                if (!parsedResults.isNullOrEmpty()) {
+                    return@withContext parsedResults
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Batch reclassify failed on $model: ${e.message}")
