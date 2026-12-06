@@ -615,17 +615,20 @@ Extract ALL relevant structured health data into a single JSON object with these
 - "title": short readable title (e.g., "Fasting Blood Sugar", "Morning BP Check", "Thyrocare Diabetes Panel", "Dr. Mehta Consultation").
 - "dateStr": "YYYY-MM-DD" extracted from the report/meter/note, or "${todayIso}" if not shown.
 - "timeStr": "HH:mm" (24h) extracted if shown, or "${nowTime}".
-- "sugarMgDl": integer blood sugar in mg/dL if present (if reading is in mmol/L, multiply by 18 and round), else null.
+- "sugarMgDl": integer primary blood sugar in mg/dL if present (if reading is in mmol/L, multiply by 18 and round), else null.
 - "sugarContext": "Fasting" | "Post-Meal" | "Random" | null.
+- "fastingMgDl": integer Fasting Blood Sugar (FBS) in mg/dL if explicitly present (especially in lab reports), else null.
+- "ppMgDl": integer Post-Prandial / Post-Meal (PPBS / PP) blood sugar in mg/dL if explicitly present, else null.
 - "systolic": integer BP top number if present, else null.
 - "diastolic": integer BP bottom number if present, else null.
 - "pulse": integer heart rate bpm if present, else null.
 - "weightKg": number weight in kg if present, else null.
 - "hba1c": number HbA1c % if present, else null.
+- "conditionGroup": primary health group: e.g. "Diabetes", "Blood Pressure", "Lipid Profile", "Thyroid", "Kidney & Liver", "Vitamins & Blood", "General".
 - "providerName": doctor or lab name if shown, else "".
 - "summary": concise 1-3 sentence plain-English summary highlighting key takeaways and anything abnormal.
 - "status": overall status: "normal" | "borderline" | "high" | "low".
-- "biomarkers": array of objects for lab/vitals values: [ { "name": "HbA1c", "value": "6.8", "unit": "%", "refRange": "< 5.7", "status": "high" } ]. Empty array if none.
+- "biomarkers": array of objects for EVERY lab/vitals test found: [ { "name": "HbA1c", "value": "6.8", "numericValue": 6.8, "unit": "%", "refRange": "4.0 - 5.6", "refMin": 4.0, "refMax": 5.6, "status": "high", "group": "Diabetes" } ]. Use groups like "Diabetes", "Blood Pressure", "Lipid Profile", "Thyroid", "Kidney & Liver", "Vitamins & Blood". Empty array if none.
 - "medicines": array of prescribed/active medicines if any: [ { "name": "Metformin", "dosage": "500 mg", "frequency": "1 tab after dinner", "duration": "30 days" } ]. Empty array if none.
 
 Return ONLY valid raw JSON.
@@ -678,11 +681,14 @@ Return ONLY valid raw JSON.
           timeStr: parsed.timeStr || nowTime,
           sugarMgDl: Number.isFinite(Number(parsed.sugarMgDl)) && parsed.sugarMgDl !== null ? Math.round(Number(parsed.sugarMgDl)) : null,
           sugarContext: parsed.sugarContext || null,
+          fastingMgDl: Number.isFinite(Number(parsed.fastingMgDl)) && parsed.fastingMgDl !== null ? Math.round(Number(parsed.fastingMgDl)) : null,
+          ppMgDl: Number.isFinite(Number(parsed.ppMgDl)) && parsed.ppMgDl !== null ? Math.round(Number(parsed.ppMgDl)) : null,
           systolic: Number.isFinite(Number(parsed.systolic)) && parsed.systolic !== null ? Math.round(Number(parsed.systolic)) : null,
           diastolic: Number.isFinite(Number(parsed.diastolic)) && parsed.diastolic !== null ? Math.round(Number(parsed.diastolic)) : null,
           pulse: Number.isFinite(Number(parsed.pulse)) && parsed.pulse !== null ? Math.round(Number(parsed.pulse)) : null,
           weightKg: Number.isFinite(Number(parsed.weightKg)) && parsed.weightKg !== null ? Number(parsed.weightKg) : null,
           hba1c: Number.isFinite(Number(parsed.hba1c)) && parsed.hba1c !== null ? Number(parsed.hba1c) : null,
+          conditionGroup: parsed.conditionGroup || 'General',
           providerName: parsed.providerName || '',
           summary: parsed.summary || '',
           status: ['normal', 'borderline', 'high', 'low'].includes(parsed.status) ? parsed.status : 'normal',

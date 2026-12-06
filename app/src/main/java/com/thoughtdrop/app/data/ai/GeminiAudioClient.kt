@@ -53,9 +53,9 @@ class GeminiAudioClient {
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 
     private val gson = Gson()
@@ -647,11 +647,14 @@ class GeminiAudioClient {
         val timeStr: String = "",
         val sugarMgDl: Int? = null,
         val sugarContext: String? = null,
+        val fastingMgDl: Int? = null,
+        val ppMgDl: Int? = null,
         val systolic: Int? = null,
         val diastolic: Int? = null,
         val pulse: Int? = null,
         val weightKg: Double? = null,
         val hba1c: Double? = null,
+        val conditionGroup: String = "General",
         val providerName: String = "",
         val summary: String = "",
         val status: String = "normal",
@@ -685,29 +688,42 @@ Extract structured JSON with these exact keys:
 - "title": short readable title (e.g., "Fasting Blood Sugar", "Morning BP Check", "Diabetes Lab Panel", "Dr. Visit")
 - "dateStr": "YYYY-MM-DD" or "$todayIso"
 - "timeStr": "HH:mm" or "$nowTime"
-- "sugarMgDl": integer blood sugar in mg/dL (convert mmol/L * 18), or null
+- "sugarMgDl": integer primary blood sugar in mg/dL (convert mmol/L * 18), or null
 - "sugarContext": "Fasting" | "Post-Meal" | "Random" | null
+- "fastingMgDl": integer Fasting Blood Sugar (FBS) in mg/dL if explicitly present, or null
+- "ppMgDl": integer Post-Prandial / Post-Meal (PPBS / PP) blood sugar in mg/dL if explicitly present, or null
 - "systolic": integer or null
 - "diastolic": integer or null
 - "pulse": integer or null
 - "weightKg": number or null
 - "hba1c": number or null
+- "conditionGroup": primary group e.g. "Diabetes", "Blood Pressure", "Lipid Profile", "Thyroid", "Kidney & Liver", "Vitamins & Blood", "General"
 - "providerName": doctor or lab name, or ""
 - "summary": 1-3 sentence plain-English takeaway
 - "status": "normal" | "borderline" | "high" | "low"
-- "biomarkers": [ { "name": "", "value": "", "unit": "", "refRange": "", "status": "normal" } ]
+- "biomarkers": [ { "name": "", "value": "", "numericValue": 0.0, "unit": "", "refRange": "", "refMin": 0.0, "refMax": 0.0, "status": "normal", "group": "Diabetes" } ]
 - "medicines": [ { "name": "", "dosage": "", "frequency": "", "duration": "" } ]
 
 Return ONLY raw valid JSON.
         """.trimIndent()
 
         val partsList = mutableListOf<Map<String, Any>>(mapOf("text" to prompt))
-        if (mediaBytes != null && mediaBytes.isNotEmpty() && !mimeType.isNullOrBlank()) {
+        if (mediaBytes != null && mediaBytes.isNotEmpty()) {
+            val isPdfMagic = mediaBytes.size >= 4 &&
+                mediaBytes[0] == '%'.code.toByte() &&
+                mediaBytes[1] == 'P'.code.toByte() &&
+                mediaBytes[2] == 'D'.code.toByte() &&
+                mediaBytes[3] == 'F'.code.toByte()
+            val effectiveMime = when {
+                isPdfMagic -> "application/pdf"
+                !mimeType.isNullOrBlank() && mimeType != "application/octet-stream" -> mimeType
+                else -> "image/jpeg"
+            }
             val encoded = Base64.encodeToString(mediaBytes, Base64.NO_WRAP)
             partsList.add(
                 mapOf(
                     "inline_data" to mapOf(
-                        "mime_type" to mimeType,
+                        "mime_type" to effectiveMime,
                         "data" to encoded
                     )
                 )
@@ -731,11 +747,13 @@ Return ONLY raw valid JSON.
                         .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
                     val parsed = client.newCall(request).execute().use { resp ->
+                        val bodyStr = resp.body?.string()
                         if (!resp.isSuccessful) {
+                            Log.w(TAG, "Health analyze HTTP ${resp.code} on $model: ${bodyStr?.take(220)}")
                             lastError = IllegalStateException("HTTP ${resp.code}")
                             return@use null
                         }
-                        val bodyStr = resp.body?.string() ?: return@use null
+                        if (bodyStr.isNullOrBlank()) return@use null
                         val root = gson.fromJson(bodyStr, JsonObject::class.java)
                         val text = root.getAsJsonArray("candidates")
                             ?.get(0)?.asJsonObject
@@ -766,13 +784,16 @@ Return ONLY raw valid JSON.
                             dateStr = dStr,
                             timeStr = tStr,
                             recordedAt = recAt,
-                            sugarMgDl = parsed.sugarMgDl,
+                            sugarMgDl = parsed.sugarMgDl ?: parsed.fastingMgDl ?: parsed.ppMgDl,
                             sugarContext = parsed.sugarContext,
+                            fastingMgDl = parsed.fastingMgDl,
+                            ppMgDl = parsed.ppMgDl,
                             systolic = parsed.systolic,
                             diastolic = parsed.diastolic,
                             pulse = parsed.pulse,
                             weightKg = parsed.weightKg,
                             hba1c = parsed.hba1c,
+                            conditionGroup = parsed.conditionGroup.ifBlank { "General" },
                             providerName = parsed.providerName,
                             summary = parsed.summary,
                             status = parsed.status.ifBlank { "normal" },
@@ -783,6 +804,7 @@ Return ONLY raw valid JSON.
                         return@withContext Result.success(entity)
                     }
                 } catch (e: Exception) {
+                    Log.w(TAG, "Health analyze failed on $model: ${e.message}")
                     lastError = e
                 }
             }

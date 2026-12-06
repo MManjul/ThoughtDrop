@@ -770,6 +770,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _healthError = MutableStateFlow<String?>(null)
     val healthError: StateFlow<String?> = _healthError.asStateFlow()
 
+    data class PendingHealthAttachment(
+        val bytes: ByteArray,
+        val mimeType: String,
+        val fileName: String,
+        val preview: String?
+    )
+
+    private val _pendingHealthAttachment = MutableStateFlow<PendingHealthAttachment?>(null)
+    val pendingHealthAttachment: StateFlow<PendingHealthAttachment?> = _pendingHealthAttachment.asStateFlow()
+
+    fun setPendingHealthAttachment(bytes: ByteArray, mimeType: String, fileName: String, preview: String?) {
+        _pendingHealthAttachment.value = PendingHealthAttachment(bytes, mimeType, fileName, preview)
+        _healthError.value = null
+    }
+
+    fun clearPendingHealthAttachment() {
+        _pendingHealthAttachment.value = null
+    }
+
     fun analyzeHealthInput(
         bytes: ByteArray?,
         mimeType: String?,

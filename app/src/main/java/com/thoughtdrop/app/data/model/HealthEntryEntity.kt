@@ -8,9 +8,13 @@ import com.google.gson.reflect.TypeToken
 data class BiomarkerItem(
     val name: String = "",
     val value: String = "",
+    val numericValue: Double? = null,
     val unit: String = "",
     val refRange: String = "",
-    val status: String = "normal"
+    val refMin: Double? = null,
+    val refMax: Double? = null,
+    val status: String = "normal",
+    val group: String = "General"
 )
 
 data class MedicineItem(
@@ -31,11 +35,14 @@ data class HealthEntryEntity(
     val recordedAt: Long = System.currentTimeMillis(),
     val sugarMgDl: Int? = null,
     val sugarContext: String? = null, // Fasting, Post-Meal, Random
+    val fastingMgDl: Int? = null,
+    val ppMgDl: Int? = null,
     val systolic: Int? = null,
     val diastolic: Int? = null,
     val pulse: Int? = null,
     val weightKg: Double? = null,
     val hba1c: Double? = null,
+    val conditionGroup: String = "General",
     val providerName: String = "",
     val summary: String = "",
     val status: String = "normal", // normal, borderline, high, low

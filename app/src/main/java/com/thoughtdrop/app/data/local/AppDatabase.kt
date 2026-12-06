@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.thoughtdrop.app.data.model.HealthEntryEntity
 import com.thoughtdrop.app.data.model.NoteEntity
 
-@Database(entities = [NoteEntity::class, HealthEntryEntity::class], version = 8, exportSchema = false)
+@Database(entities = [NoteEntity::class, HealthEntryEntity::class], version = 9, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun healthEntryDao(): HealthEntryDao
@@ -85,6 +85,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE health_entries ADD COLUMN fastingMgDl INTEGER")
+                db.execSQL("ALTER TABLE health_entries ADD COLUMN ppMgDl INTEGER")
+                db.execSQL("ALTER TABLE health_entries ADD COLUMN conditionGroup TEXT NOT NULL DEFAULT 'General'")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -92,7 +100,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "thoughtdrop_database"
                 )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

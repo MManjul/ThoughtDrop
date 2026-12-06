@@ -1,7 +1,10 @@
 /**
  * ThoughtDrop Health Hub (Web Studio)
- * Graphical Vitals Dashboard (Blood Sugar & BP SVG Charts), Multimodal Lab/Rx Analyzer,
- * Date-by-Date Timeline, and One-Tap Doctor Call Summary.
+ * Adaptive Graphical Vitals Dashboard:
+ * - Diabetes Panel: Separate Fasting vs PP (Post-Meal) dual-line SVG + HbA1c Gauge
+ * - Blood Pressure Panel: Systolic vs Diastolic dual-line + range bars
+ * - Dynamic AI Condition Groups (Lipids, Thyroid, Kidney/Liver, Vitamins, etc.) with visual range bars
+ * - Multimodal PDF & Photo Analyzer + Date-by-Date Timeline + Doctor Call Brief
  */
 
 import { analyzeHealthDocument } from './ai.js';
@@ -30,7 +33,7 @@ function esc(str) {
 
 function classifySugar(mgDl, context) {
   if (!mgDl) return 'normal';
-  const isPost = (context || '').toLowerCase().includes('post');
+  const isPost = (context || '').toLowerCase().includes('post') || (context || '').toLowerCase().includes('pp');
   if (mgDl < 70) return 'low';
   if (isPost) {
     if (mgDl <= 140) return 'normal';
@@ -94,67 +97,96 @@ function filterByRange(entries) {
   return entries.filter(e => (e.recordedAt || 0) >= cutoff);
 }
 
-function renderSugarChartSvg(entries) {
-  const points = filterByRange(entries)
-    .filter(e => Number.isFinite(Number(e.sugarMgDl)) && Number(e.sugarMgDl) > 0)
-    .slice()
-    .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
+/**
+ * Extract Fasting & PP series cleanly from entries (supports both single readings and lab panels with both)
+ */
+function extractSugarSeries(entries) {
+  const sorted = filterByRange(entries).slice().sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
+  const fastingPts = [];
+  const ppPts = [];
+  const otherPts = [];
 
-  if (points.length === 0) {
-    return `<div class="health-chart-empty">No blood sugar readings yet. Snap your glucometer or type <em>"Fasting sugar 112"</em> above.</div>`;
+  for (const e of sorted) {
+    if (Number.isFinite(Number(e.fastingMgDl)) && Number(e.fastingMgDl) > 0) {
+      fastingPts.push({ dateStr: e.dateStr, val: Number(e.fastingMgDl), label: 'Fasting' });
+    }
+    if (Number.isFinite(Number(e.ppMgDl)) && Number(e.ppMgDl) > 0) {
+      ppPts.push({ dateStr: e.dateStr, val: Number(e.ppMgDl), label: 'PP' });
+    }
+    if (Number.isFinite(Number(e.sugarMgDl)) && Number(e.sugarMgDl) > 0) {
+      const ctx = (e.sugarContext || '').toLowerCase();
+      if (ctx.includes('fast') && !e.fastingMgDl) {
+        fastingPts.push({ dateStr: e.dateStr, val: Number(e.sugarMgDl), label: 'Fasting' });
+      } else if ((ctx.includes('post') || ctx.includes('pp')) && !e.ppMgDl) {
+        ppPts.push({ dateStr: e.dateStr, val: Number(e.sugarMgDl), label: 'PP' });
+      } else if (!e.fastingMgDl && !e.ppMgDl) {
+        otherPts.push({ dateStr: e.dateStr, val: Number(e.sugarMgDl), label: e.sugarContext || 'Random' });
+      }
+    }
+  }
+  return { fastingPts, ppPts, otherPts };
+}
+
+function renderDiabetesChartSvg(entries) {
+  const { fastingPts, ppPts, otherPts } = extractSugarSeries(entries);
+  const allPts = [...fastingPts, ...ppPts, ...otherPts];
+  if (allPts.length === 0) {
+    return `<div class="health-chart-empty">No Fasting/PP readings in this range yet.</div>`;
   }
 
-  const W = 560, H = 200, padL = 42, padR = 18, padT = 18, padB = 30;
+  const W = 560, H = 210, padL = 42, padR = 18, padT = 18, padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const vals = points.map(p => Number(p.sugarMgDl));
-  const minV = Math.max(40, Math.min(60, ...vals) - 10);
-  const maxV = Math.max(180, ...vals) + 15;
+  const vals = allPts.map(p => p.val);
+  const minV = Math.max(40, Math.min(65, ...vals) - 10);
+  const maxV = Math.max(190, ...vals) + 15;
   const yOf = v => padT + plotH - ((v - minV) / (maxV - minV)) * plotH;
-  const xOf = i => points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
 
-  // Target zone band 70..140 mg/dL
+  // Map by unique sorted dates for X alignment
+  const dates = Array.from(new Set(allPts.map(p => p.dateStr))).sort();
+  const xOfDate = d => {
+    const idx = dates.indexOf(d);
+    return dates.length <= 1 ? padL + plotW / 2 : padL + (idx / (dates.length - 1)) * plotW;
+  };
+
+  const renderSeries = (pts, color) => {
+    if (pts.length === 0) return '';
+    const path = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOfDate(p.dateStr).toFixed(1)},${yOf(p.val).toFixed(1)}`).join(' ');
+    return `
+      ${pts.length > 1 ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
+      ${pts.map(p => {
+        const cx = xOfDate(p.dateStr);
+        const cy = yOf(p.val);
+        return `
+          <circle cx="${cx}" cy="${cy}" r="5" fill="${color}" stroke="#0F172A" stroke-width="2">
+            <title>${esc(p.dateStr)} (${esc(p.label)}): ${p.val} mg/dL</title>
+          </circle>
+          <text x="${cx}" y="${cy - 8}" text-anchor="middle" fill="${color}" font-size="9.5" font-weight="700">${p.val}</text>
+        `;
+      }).join('')}
+    `;
+  };
+
   const bandTop = yOf(Math.min(maxV, 140));
   const bandBot = yOf(Math.max(minV, 70));
-
-  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(Number(p.sugarMgDl)).toFixed(1)}`).join(' ');
-  const areaPath = `${linePath} L${xOf(points.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`;
-
   const gridVals = [70, 100, 140, 180, 220].filter(v => v >= minV && v <= maxV);
 
   return `
-    <svg viewBox="0 0 ${W} ${H}" class="health-svg-chart" role="img" aria-label="Blood Sugar Trend">
-      <defs>
-        <linearGradient id="sugarAreaGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>
-          <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.02"/>
-        </linearGradient>
-      </defs>
+    <svg viewBox="0 0 ${W} ${H}" class="health-svg-chart" role="img" aria-label="Diabetes Fasting and PP Trend">
       <rect x="${padL}" y="${bandTop}" width="${plotW}" height="${Math.max(2, bandBot - bandTop)}" fill="rgba(16, 185, 129, 0.10)" rx="4"/>
-      <text x="${padL + 6}" y="${bandTop + 12}" fill="rgba(52, 211, 153, 0.8)" font-size="9.5" font-weight="600">Target 70–140</text>
+      <text x="${padL + 6}" y="${bandTop + 12}" fill="rgba(52, 211, 153, 0.85)" font-size="9.5" font-weight="600">Target 70–140</text>
       ${gridVals.map(v => `
         <line x1="${padL}" y1="${yOf(v)}" x2="${W - padR}" y2="${yOf(v)}" stroke="rgba(255,255,255,0.07)" stroke-dasharray="3,3"/>
         <text x="${padL - 6}" y="${yOf(v) + 3}" text-anchor="end" fill="rgba(255,255,255,0.45)" font-size="9.5">${v}</text>
       `).join('')}
-      ${points.length > 1 ? `<path d="${areaPath}" fill="url(#sugarAreaGrad)"/>` : ''}
-      ${points.length > 1 ? `<path d="${linePath}" fill="none" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` : ''}
-      ${points.map((p, i) => {
-        const cx = xOf(i);
-        const cy = yOf(Number(p.sugarMgDl));
-        const isPost = (p.sugarContext || '').toLowerCase().includes('post');
-        const dotColor = isPost ? '#F59E0B' : '#38BDF8';
-        const label = (p.dateStr || '').slice(5);
-        return `
-          <g class="chart-point-group">
-            <circle cx="${cx}" cy="${cy}" r="5" fill="${dotColor}" stroke="#0F172A" stroke-width="2">
-              <title>${esc(p.dateStr)} (${esc(p.sugarContext || 'Reading')}): ${p.sugarMgDl} mg/dL</title>
-            </circle>
-            <text x="${cx}" y="${cy - 9}" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="9.5" font-weight="600">${p.sugarMgDl}</text>
-            ${(i === 0 || i === points.length - 1 || points.length <= 7 || i % Math.ceil(points.length / 5) === 0)
-              ? `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="9">${esc(label)}</text>` : ''}
-          </g>
-        `;
-      }).join('')}
+      ${renderSeries(fastingPts, '#38BDF8')}
+      ${renderSeries(ppPts, '#F59E0B')}
+      ${renderSeries(otherPts, '#A78BFA')}
+      ${dates.map((d, i) => (
+        (i === 0 || i === dates.length - 1 || dates.length <= 6 || i % Math.ceil(dates.length / 5) === 0)
+          ? `<text x="${xOfDate(d)}" y="${H - 8}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="9">${esc(d.slice(5))}</text>`
+          : ''
+      )).join('')}
     </svg>
   `;
 }
@@ -166,10 +198,10 @@ function renderBpChartSvg(entries) {
     .sort((a, b) => (a.recordedAt || 0) - (b.recordedAt || 0));
 
   if (points.length === 0) {
-    return `<div class="health-chart-empty">No blood pressure readings yet. Snap your BP monitor or type <em>"BP 122/78 pulse 72"</em>.</div>`;
+    return `<div class="health-chart-empty">No blood pressure readings in this range yet.</div>`;
   }
 
-  const W = 560, H = 200, padL = 42, padR = 18, padT = 18, padB = 30;
+  const W = 560, H = 210, padL = 42, padR = 18, padT = 18, padB = 30;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const allVals = points.flatMap(p => [Number(p.systolic), Number(p.diastolic)]);
@@ -199,7 +231,6 @@ function renderBpChartSvg(entries) {
         const cx = xOf(i);
         const yS = yOf(Number(p.systolic));
         const yD = yOf(Number(p.diastolic));
-        const label = (p.dateStr || '').slice(5);
         return `
           <g>
             <circle cx="${cx}" cy="${yS}" r="4.5" fill="#FB7185" stroke="#0F172A" stroke-width="1.8">
@@ -208,7 +239,7 @@ function renderBpChartSvg(entries) {
             <circle cx="${cx}" cy="${yD}" r="4.5" fill="#A78BFA" stroke="#0F172A" stroke-width="1.8"/>
             <text x="${cx}" y="${yS - 8}" text-anchor="middle" fill="#FDA4AF" font-size="9" font-weight="600">${p.systolic}/${p.diastolic}</text>
             ${(i === 0 || i === points.length - 1 || points.length <= 7 || i % Math.ceil(points.length / 5) === 0)
-              ? `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="9">${esc(label)}</text>` : ''}
+              ? `<text x="${cx}" y="${H - 8}" text-anchor="middle" fill="rgba(255,255,255,0.45)" font-size="9">${esc((p.dateStr || '').slice(5))}</text>` : ''}
           </g>
         `;
       }).join('')}
@@ -216,31 +247,111 @@ function renderBpChartSvg(entries) {
   `;
 }
 
+/**
+ * Dynamically build Condition Group cards from extracted lab biomarkers
+ * (e.g. Diabetes, Lipid Profile, Thyroid, Kidney & Liver, Vitamins & Blood)
+ */
+function renderDynamicConditionGroups(entries) {
+  const groupsMap = new Map();
+  const sorted = entries.slice().sort((a, b) => (b.recordedAt || 0) - (a.recordedAt || 0));
+
+  for (const e of sorted) {
+    if (!Array.isArray(e.biomarkers)) continue;
+    for (const b of e.biomarkers) {
+      const gName = (b.group || e.conditionGroup || 'Lab Biomarkers').trim();
+      if (!groupsMap.has(gName)) groupsMap.set(gName, new Map());
+      const bioMap = groupsMap.get(gName);
+      if (!bioMap.has(b.name)) {
+        bioMap.set(b.name, { ...b, dateStr: e.dateStr });
+      }
+    }
+  }
+
+  if (groupsMap.size === 0) return '';
+
+  const cardsHtml = Array.from(groupsMap.entries()).map(([groupName, bioMap]) => {
+    const items = Array.from(bioMap.values());
+    const abnormalCount = items.filter(i => (i.status || 'normal') !== 'normal').length;
+    return `
+      <div class="health-group-card">
+        <div class="health-group-header">
+          <span class="health-group-title">${esc(groupName)}</span>
+          <span class="health-group-badge ${abnormalCount > 0 ? 'badge-warn' : 'badge-ok'}">
+            ${abnormalCount > 0 ? `${abnormalCount} Attention` : 'All Normal'}
+          </span>
+        </div>
+        <div class="health-group-bars">
+          ${items.map(b => {
+            const valNum = Number(b.numericValue ?? b.value);
+            const rMin = Number(b.refMin);
+            const rMax = Number(b.refMax);
+            let pct = 50;
+            if (Number.isFinite(valNum) && Number.isFinite(rMin) && Number.isFinite(rMax) && rMax > rMin) {
+              const span = rMax - rMin;
+              const lo = rMin - span * 0.4;
+              const hi = rMax + span * 0.4;
+              pct = Math.max(4, Math.min(96, ((valNum - lo) / (hi - lo)) * 100));
+            } else if ((b.status || '').toLowerCase() === 'high') {
+              pct = 86;
+            } else if ((b.status || '').toLowerCase() === 'low') {
+              pct = 14;
+            }
+            const st = (b.status || 'normal').toLowerCase();
+            return `
+              <div class="biomarker-bar-row">
+                <div class="biomarker-bar-top">
+                  <span class="biomarker-bar-name">${esc(b.name)}</span>
+                  <span class="biomarker-bar-val status-${esc(st)}">
+                    ${esc(b.value)} ${esc(b.unit || '')}
+                    ${b.refRange ? `<small class="biomarker-ref">(Ref ${esc(b.refRange)})</small>` : ''}
+                  </span>
+                </div>
+                <div class="biomarker-track">
+                  <div class="biomarker-normal-zone"></div>
+                  <div class="biomarker-marker status-${esc(st)}" style="left: ${pct.toFixed(1)}%;"></div>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="health-groups-section">
+      <div class="health-charts-header" style="margin-top: 6px;">
+        <span class="health-charts-heading">🧬 Smart Condition Groups (Auto-Detected)</span>
+      </div>
+      <div class="health-groups-grid">${cardsHtml}</div>
+    </div>
+  `;
+}
+
 function buildDoctorCallSummary(entries) {
-  const sugars = entries.filter(e => e.sugarMgDl).slice(0, 7);
+  const { fastingPts, ppPts } = extractSugarSeries(entries);
   const bps = entries.filter(e => e.systolic && e.diastolic).slice(0, 5);
   const hba1cEntry = entries.find(e => e.hba1c);
   const rxEntries = entries.filter(e => Array.isArray(e.medicines) && e.medicines.length > 0);
   const latestMeds = rxEntries.length > 0 ? rxEntries[0].medicines : [];
 
   const lines = ['🩺 THOUGHTDROP HEALTH SUMMARY (For Doctor Consultation)', ''];
-  if (sugars.length > 0) {
-    const avg = Math.round(sugars.reduce((s, e) => s + Number(e.sugarMgDl), 0) / sugars.length);
-    lines.push(`🩸 Recent Blood Sugar (Last ${sugars.length} checks, Avg ${avg} mg/dL):`);
-    sugars.forEach(s => lines.push(`  • ${s.dateStr} (${s.sugarContext || 'Check'}): ${s.sugarMgDl} mg/dL`));
-    lines.push('');
+  if (fastingPts.length > 0) {
+    const avg = Math.round(fastingPts.reduce((s, p) => s + p.val, 0) / fastingPts.length);
+    lines.push(`🩸 Fasting Sugar (Avg ${avg} mg/dL): ${fastingPts.slice(-4).map(p => `${p.dateStr}: ${p.val}`).join(', ')}`);
   }
-  if (bps.length > 0) {
-    lines.push(`💓 Recent Blood Pressure:`);
-    bps.forEach(b => lines.push(`  • ${b.dateStr}: ${b.systolic}/${b.diastolic} mmHg${b.pulse ? ` (Pulse ${b.pulse})` : ''}`));
-    lines.push('');
+  if (ppPts.length > 0) {
+    const avg = Math.round(ppPts.reduce((s, p) => s + p.val, 0) / ppPts.length);
+    lines.push(`🍽️ PP / Post-Meal Sugar (Avg ${avg} mg/dL): ${ppPts.slice(-4).map(p => `${p.dateStr}: ${p.val}`).join(', ')}`);
   }
   if (hba1cEntry) {
     lines.push(`🧪 Latest HbA1c: ${hba1cEntry.hba1c}% (${hba1cEntry.dateStr})`);
-    lines.push('');
+  }
+  if (bps.length > 0) {
+    lines.push(`💓 Recent BP: ${bps.map(b => `${b.dateStr}: ${b.systolic}/${b.diastolic}`).join(', ')}`);
   }
   if (latestMeds.length > 0) {
-    lines.push(`💊 Current Medications (${rxEntries[0].dateStr}):`);
+    lines.push('', `💊 Current Medications (${rxEntries[0].dateStr}):`);
     latestMeds.forEach(m => lines.push(`  • ${m.name} ${m.dosage || ''} — ${m.frequency || ''}`));
   }
   return lines.join('\n');
@@ -250,7 +361,6 @@ function renderHealthDashboard() {
   const container = document.getElementById('health-dashboard-root');
   if (!container) return;
 
-  // Update tab badge count
   const badge = document.getElementById('tab-count-health');
   if (badge) badge.textContent = `(${allHealthEntries.length})`;
 
@@ -270,22 +380,26 @@ function renderHealthDashboard() {
     return;
   }
 
-  const latestSugar = allHealthEntries.find(e => e.sugarMgDl);
-  const prevSugar = allHealthEntries.filter(e => e.sugarMgDl)[1];
-  const sugarDelta = latestSugar && prevSugar ? Number(latestSugar.sugarMgDl) - Number(prevSugar.sugarMgDl) : null;
-  const sugarStatus = latestSugar ? classifySugar(latestSugar.sugarMgDl, latestSugar.sugarContext) : 'normal';
+  const { fastingPts, ppPts } = extractSugarSeries(allHealthEntries);
+  const latestFasting = fastingPts[fastingPts.length - 1];
+  const latestPp = ppPts[ppPts.length - 1];
+  const latestSugar = allHealthEntries.find(e => e.sugarMgDl || e.fastingMgDl || e.ppMgDl);
+  const sugarValDisplay = latestFasting ? `${latestFasting.val} (F)` : (latestPp ? `${latestPp.val} (PP)` : (latestSugar?.sugarMgDl || null));
+  const sugarStatus = latestSugar ? classifySugar(latestSugar.sugarMgDl || latestSugar.fastingMgDl || latestSugar.ppMgDl, latestSugar.sugarContext) : 'normal';
 
   const latestBp = allHealthEntries.find(e => e.systolic && e.diastolic);
   const bpStatus = latestBp ? classifyBp(latestBp.systolic, latestBp.diastolic) : 'normal';
 
   const latestHba1c = allHealthEntries.find(e => e.hba1c);
-  const latestWeight = allHealthEntries.find(e => e.weightKg);
   const latestRx = allHealthEntries.find(e => Array.isArray(e.medicines) && e.medicines.length > 0);
   const activeMeds = latestRx ? latestRx.medicines : [];
 
+  const hasDiabetesData = fastingPts.length > 0 || ppPts.length > 0 || Boolean(latestSugar) || Boolean(latestHba1c);
+  const hasBpData = Boolean(latestBp);
+
   const filteredEntries = allHealthEntries.filter(e => {
     if (activeHealthFilter === 'all') return true;
-    if (activeHealthFilter === 'sugar') return e.entryType === 'sugar' || Boolean(e.sugarMgDl);
+    if (activeHealthFilter === 'sugar') return e.entryType === 'sugar' || Boolean(e.sugarMgDl) || Boolean(e.fastingMgDl) || Boolean(e.ppMgDl);
     if (activeHealthFilter === 'bp') return e.entryType === 'bp' || Boolean(e.systolic);
     if (activeHealthFilter === 'lab') return e.entryType === 'lab';
     if (activeHealthFilter === 'prescription') return e.entryType === 'prescription' || (Array.isArray(e.medicines) && e.medicines.length > 0);
@@ -293,7 +407,6 @@ function renderHealthDashboard() {
   });
 
   container.innerHTML = `
-    <!-- Header + Doctor Call Summary -->
     <div class="health-header-row">
       <div>
         <div class="health-title-row">
@@ -301,7 +414,7 @@ function renderHealthDashboard() {
           <span class="health-pro-pill">PRO ACTIVE</span>
         </div>
         <p class="dates-section-subtitle">
-          Snap your glucometer or BP monitor, or drop a Lab PDF / Doctor Prescription — AI plots your trends and builds your single-glance history.
+          Drop any Lab PDF, Glucometer photo, BP monitor, or Prescription — AI builds adaptive Fasting/PP/HbA1c graphs and condition groups automatically.
         </p>
       </div>
       <button class="btn-amber" id="copy-doctor-brief-btn" title="Copy single-glance summary for your doctor call">
@@ -309,15 +422,14 @@ function renderHealthDashboard() {
       </button>
     </div>
 
-    <!-- Capture Bar -->
     <div class="health-capture-card">
-      <input type="file" id="health-file-input" accept="image/*,application/pdf" style="display:none;">
+      <input type="file" id="health-file-input" accept="image/*,application/pdf,.pdf" style="display:none;">
       <div class="health-capture-controls">
         <button class="health-upload-btn" id="health-upload-btn" type="button">
           📎 Upload Photo / Lab PDF
         </button>
         <input type="text" id="health-quick-input" class="health-quick-input"
-          placeholder="Or type quick reading: e.g. Fasting sugar 114, BP 122/78 pulse 72..." autocomplete="off">
+          placeholder="Or type: e.g. Fasting 110, PP 145, HbA1c 6.4 or BP 122/78..." autocomplete="off">
         <button class="tap-orb-btn" id="health-analyze-btn" type="button" style="padding: 10px 18px; font-size: 12.5px;">
           ✦ Analyze &amp; Log
         </button>
@@ -328,20 +440,17 @@ function renderHealthDashboard() {
       </div>
     </div>
 
-    <!-- Editable AI Draft Preview -->
     ${pendingDraft ? renderDraftEditor(pendingDraft) : ''}
 
-    <!-- 4 At-a-Glance KPI Cards -->
     <div class="health-kpi-grid">
       <div class="health-kpi-card">
-        <div class="health-kpi-label">🩸 Latest Blood Sugar</div>
+        <div class="health-kpi-label">🩸 Fasting / PP Sugar</div>
         <div class="health-kpi-value">
-          ${latestSugar ? `${latestSugar.sugarMgDl} <span class="health-unit">mg/dL</span>` : '—'}
+          ${sugarValDisplay ? `${sugarValDisplay} <span class="health-unit">mg/dL</span>` : '—'}
         </div>
         <div class="health-kpi-meta">
-          ${latestSugar
-            ? `<span class="health-status-dot status-${sugarStatus}"></span> ${esc(latestSugar.sugarContext || 'Check')} · ${esc(latestSugar.dateStr)}${sugarDelta !== null ? ` (${sugarDelta >= 0 ? '+' : ''}${sugarDelta})` : ''}`
-            : 'No readings yet'}
+          <span class="health-status-dot status-${sugarStatus}"></span>
+          ${latestFasting && latestPp ? `Fasting ${latestFasting.val} · PP ${latestPp.val}` : (latestSugar ? esc(latestSugar.dateStr) : 'No readings yet')}
         </div>
       </div>
 
@@ -351,20 +460,14 @@ function renderHealthDashboard() {
           ${latestBp ? `${latestBp.systolic}/${latestBp.diastolic} <span class="health-unit">mmHg</span>` : '—'}
         </div>
         <div class="health-kpi-meta">
-          ${latestBp
-            ? `<span class="health-status-dot status-${bpStatus}"></span> ${latestBp.pulse ? `Pulse ${latestBp.pulse} bpm · ` : ''}${esc(latestBp.dateStr)}`
-            : 'No readings yet'}
+          ${latestBp ? `<span class="health-status-dot status-${bpStatus}"></span> ${latestBp.pulse ? `Pulse ${latestBp.pulse} bpm · ` : ''}${esc(latestBp.dateStr)}` : 'No readings yet'}
         </div>
       </div>
 
       <div class="health-kpi-card">
-        <div class="health-kpi-label">🧪 HbA1c / Weight</div>
-        <div class="health-kpi-value">
-          ${latestHba1c ? `${latestHba1c.hba1c}%` : (latestWeight ? `${latestWeight.weightKg} kg` : '—')}
-        </div>
-        <div class="health-kpi-meta">
-          ${latestHba1c ? `HbA1c on ${esc(latestHba1c.dateStr)}` : (latestWeight ? `Weight on ${esc(latestWeight.dateStr)}` : 'Upload lab report')}
-        </div>
+        <div class="health-kpi-label">🧪 Latest HbA1c</div>
+        <div class="health-kpi-value">${latestHba1c ? `${latestHba1c.hba1c}%` : '—'}</div>
+        <div class="health-kpi-meta">${latestHba1c ? `Measured ${esc(latestHba1c.dateStr)}` : 'Upload lab PDF'}</div>
       </div>
 
       <div class="health-kpi-card">
@@ -377,44 +480,51 @@ function renderHealthDashboard() {
       </div>
     </div>
 
-    <!-- Graphical Charts Row -->
-    <div class="health-charts-header">
-      <span class="health-charts-heading">📈 Visual Vitals Trends</span>
-      <div class="health-range-pills">
-        ${['7d', '30d', 'all'].map(r => `
-          <button class="pill-btn ${activeChartRange === r ? 'active' : ''}" data-health-range="${r}">
-            ${r === 'all' ? 'All Time' : r.toUpperCase()}
-          </button>
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="health-charts-grid">
-      <div class="health-chart-card">
-        <div class="health-chart-title-row">
-          <span>🩸 Blood Sugar Trend (mg/dL)</span>
-          <span class="health-legend">
-            <span class="legend-dot" style="background:#38BDF8"></span> Fasting
-            <span class="legend-dot" style="background:#F59E0B; margin-left:8px;"></span> Post-Meal
-          </span>
+    ${(hasDiabetesData || hasBpData) ? `
+      <div class="health-charts-header">
+        <span class="health-charts-heading">📈 Adaptive Vitals Trends</span>
+        <div class="health-range-pills">
+          ${['7d', '30d', 'all'].map(r => `
+            <button class="pill-btn ${activeChartRange === r ? 'active' : ''}" data-health-range="${r}">
+              ${r === 'all' ? 'All Time' : r.toUpperCase()}
+            </button>
+          `).join('')}
         </div>
-        ${renderSugarChartSvg(allHealthEntries)}
       </div>
 
-      <div class="health-chart-card">
-        <div class="health-chart-title-row">
-          <span>💓 Blood Pressure Trend (mmHg)</span>
-          <span class="health-legend">
-            <span class="legend-dot" style="background:#FB7185"></span> Systolic
-            <span class="legend-dot" style="background:#A78BFA; margin-left:8px;"></span> Diastolic
-          </span>
-        </div>
-        ${renderBpChartSvg(allHealthEntries)}
-      </div>
-    </div>
+      <div class="health-charts-grid">
+        ${hasDiabetesData ? `
+          <div class="health-chart-card">
+            <div class="health-chart-title-row">
+              <span>🩸 Diabetes: Fasting vs PP (mg/dL)</span>
+              <span class="health-legend">
+                <span class="legend-dot" style="background:#38BDF8"></span> Fasting
+                <span class="legend-dot" style="background:#F59E0B; margin-left:8px;"></span> PP
+                ${latestHba1c ? `<span style="margin-left:8px; color:#6EE7B7;">HbA1c ${latestHba1c.hba1c}%</span>` : ''}
+              </span>
+            </div>
+            ${renderDiabetesChartSvg(allHealthEntries)}
+          </div>
+        ` : ''}
 
-    <!-- Date-by-Date Timeline -->
-    <div class="health-timeline-header">
+        ${hasBpData ? `
+          <div class="health-chart-card">
+            <div class="health-chart-title-row">
+              <span>💓 Blood Pressure Trend (mmHg)</span>
+              <span class="health-legend">
+                <span class="legend-dot" style="background:#FB7185"></span> Systolic
+                <span class="legend-dot" style="background:#A78BFA; margin-left:8px;"></span> Diastolic
+              </span>
+            </div>
+            ${renderBpChartSvg(allHealthEntries)}
+          </div>
+        ` : ''}
+      </div>
+    ` : ''}
+
+    ${renderDynamicConditionGroups(allHealthEntries)}
+
+    <div class="health-timeline-header" style="margin-top: 16px;">
       <h3>🗓️ Date-by-Date Health History</h3>
       <div class="health-filter-pills">
         ${[
@@ -459,19 +569,15 @@ function renderDraftEditor(draft) {
             </label>
           </div>
           <div class="health-field-row">
-            <label>Sugar (mg/dL) <input type="number" id="draft-sugar" value="${draft.sugarMgDl ?? ''}"></label>
-            <label>Context
-              <select id="draft-sugar-ctx">
-                <option value="">—</option>
-                ${['Fasting', 'Post-Meal', 'Random'].map(c => `<option value="${c}" ${draft.sugarContext === c ? 'selected' : ''}>${c}</option>`).join('')}
-              </select>
-            </label>
+            <label>Fasting (mg/dL) <input type="number" id="draft-fasting" value="${draft.fastingMgDl ?? ''}"></label>
+            <label>PP (mg/dL) <input type="number" id="draft-pp" value="${draft.ppMgDl ?? ''}"></label>
+            <label>Other Sugar <input type="number" id="draft-sugar" value="${draft.sugarMgDl ?? ''}"></label>
+            <label>HbA1c (%) <input type="number" step="0.1" id="draft-hba1c" value="${draft.hba1c ?? ''}"></label>
+          </div>
+          <div class="health-field-row">
             <label>Systolic <input type="number" id="draft-sys" value="${draft.systolic ?? ''}"></label>
             <label>Diastolic <input type="number" id="draft-dia" value="${draft.diastolic ?? ''}"></label>
             <label>Pulse <input type="number" id="draft-pulse" value="${draft.pulse ?? ''}"></label>
-          </div>
-          <div class="health-field-row">
-            <label>HbA1c (%) <input type="number" step="0.1" id="draft-hba1c" value="${draft.hba1c ?? ''}"></label>
             <label>Doctor / Lab <input type="text" id="draft-provider" value="${esc(draft.providerName)}"></label>
           </div>
           <label class="health-summary-label">Summary
@@ -503,7 +609,9 @@ function renderTimelineCard(e) {
           </div>
         </div>
         <div class="health-tl-badges">
-          ${e.sugarMgDl ? `<span class="health-metric-chip">${e.sugarMgDl} mg/dL (${esc(e.sugarContext || 'Sugar')})</span>` : ''}
+          ${e.fastingMgDl ? `<span class="health-metric-chip">Fasting ${e.fastingMgDl} mg/dL</span>` : ''}
+          ${e.ppMgDl ? `<span class="health-metric-chip">PP ${e.ppMgDl} mg/dL</span>` : ''}
+          ${(!e.fastingMgDl && !e.ppMgDl && e.sugarMgDl) ? `<span class="health-metric-chip">${e.sugarMgDl} mg/dL (${esc(e.sugarContext || 'Sugar')})</span>` : ''}
           ${e.systolic && e.diastolic ? `<span class="health-metric-chip">${e.systolic}/${e.diastolic} mmHg</span>` : ''}
           ${e.hba1c ? `<span class="health-metric-chip">HbA1c ${e.hba1c}%</span>` : ''}
           <span class="health-status-pill status-${esc(e.status || 'normal')}">${esc((e.status || 'normal').toUpperCase())}</span>
@@ -572,7 +680,9 @@ function bindHealthDomEvents() {
       let mimeType = null;
       if (pendingFile) {
         fileBase64 = await fileToBase64(pendingFile);
-        mimeType = pendingFile.type || 'application/pdf';
+        mimeType = pendingFile.name.toLowerCase().endsWith('.pdf')
+          ? 'application/pdf'
+          : (pendingFile.type || 'image/jpeg');
         pendingAttachmentPreview = await makeCompressedThumbnail(pendingFile);
       }
       pendingDraft = await analyzeHealthDocument({ fileBase64, mimeType, textInput });
@@ -596,6 +706,8 @@ function bindHealthDomEvents() {
 
   document.getElementById('draft-save-btn')?.addEventListener('click', async () => {
     if (!pendingDraft) return;
+    const fastingVal = Number(document.getElementById('draft-fasting')?.value);
+    const ppVal = Number(document.getElementById('draft-pp')?.value);
     const sugarVal = Number(document.getElementById('draft-sugar')?.value);
     const sysVal = Number(document.getElementById('draft-sys')?.value);
     const diaVal = Number(document.getElementById('draft-dia')?.value);
@@ -608,8 +720,9 @@ function bindHealthDomEvents() {
       title: document.getElementById('draft-title')?.value?.trim() || pendingDraft.title,
       dateStr,
       entryType: document.getElementById('draft-type')?.value || pendingDraft.entryType,
-      sugarMgDl: sugarVal > 0 ? sugarVal : null,
-      sugarContext: document.getElementById('draft-sugar-ctx')?.value || null,
+      fastingMgDl: fastingVal > 0 ? fastingVal : null,
+      ppMgDl: ppVal > 0 ? ppVal : null,
+      sugarMgDl: sugarVal > 0 ? sugarVal : (fastingVal > 0 ? fastingVal : (ppVal > 0 ? ppVal : null)),
       systolic: sysVal > 0 ? sysVal : null,
       diastolic: diaVal > 0 ? diaVal : null,
       pulse: pulseVal > 0 ? pulseVal : null,
