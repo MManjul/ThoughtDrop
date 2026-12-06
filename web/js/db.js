@@ -27,8 +27,11 @@ const DEFAULT_FIREBASE_CONFIG = {
 let db = null;
 let unsubscribeFirestore = null;
 let unsubscribeSettings = null;
+let unsubscribeHealth = null;
 const notesListeners = [];
+const healthListeners = [];
 let cachedNotes = [];
+let cachedHealthEntries = [];
 
 export async function initDb(user) {
   if (unsubscribeFirestore) {
@@ -38,6 +41,10 @@ export async function initDb(user) {
   if (unsubscribeSettings) {
     unsubscribeSettings();
     unsubscribeSettings = null;
+  }
+  if (unsubscribeHealth) {
+    unsubscribeHealth();
+    unsubscribeHealth = null;
   }
 
   const activeUser = user || getCurrentUser();
@@ -183,6 +190,21 @@ export async function initDb(user) {
         console.warn("Firestore settings sync notice:", err);
       });
 
+      // 3. Real-time Health Entries Listener
+      const healthRef = collection(db, 'users', activeUser.uid, 'health_entries');
+      unsubscribeHealth = onSnapshot(healthRef, (snapshot) => {
+        cachedHealthEntries = snapshot.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+        })).filter(h => !h.isDeleted);
+        cachedHealthEntries.sort((a, b) => (b.recordedAt || 0) - (a.recordedAt || 0));
+        saveLocalHealth();
+        notifyHealthChanged();
+      }, (err) => {
+        console.warn("Firestore health listener notice, falling back to local:", err);
+        loadLocalHealth();
+      });
+
       return;
     } catch (e) {
       console.warn("Firestore init failed:", e);
@@ -191,6 +213,7 @@ export async function initDb(user) {
 
   // Load from local storage
   loadLocalNotes();
+  loadLocalHealth();
 }
 
 function loadLocalNotes() {
@@ -385,4 +408,90 @@ export async function saveAiKeysToFirestore() {
 }
 if (typeof window !== 'undefined') {
   window.syncAiKeysToFirestore = saveAiKeysToFirestore;
+}
+
+// ==========================================
+// HEALTH ENTRIES & PRO GATE
+// ==========================================
+function loadLocalHealth() {
+  try {
+    const str = localStorage.getItem('thoughtdrop_local_health');
+    cachedHealthEntries = str ? JSON.parse(str) : [];
+  } catch (_) {
+    cachedHealthEntries = [];
+  }
+  notifyHealthChanged();
+}
+
+function saveLocalHealth() {
+  try {
+    localStorage.setItem('thoughtdrop_local_health', JSON.stringify(cachedHealthEntries));
+  } catch (_) {}
+}
+
+export function onHealthEntriesChanged(callback) {
+  healthListeners.push(callback);
+  callback(cachedHealthEntries);
+}
+
+function notifyHealthChanged() {
+  healthListeners.forEach(cb => cb(cachedHealthEntries));
+}
+
+export async function saveHealthEntry(entry, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(entry.id || entry.recordedAt || Date.now());
+  const payload = {
+    ...entry,
+    id: idStr,
+    recordedAt: entry.recordedAt || Date.now(),
+    updatedAt: Date.now()
+  };
+
+  const idx = cachedHealthEntries.findIndex(e => String(e.id) === idStr);
+  if (idx >= 0) {
+    cachedHealthEntries[idx] = payload;
+  } else {
+    cachedHealthEntries.unshift(payload);
+  }
+  cachedHealthEntries.sort((a, b) => (b.recordedAt || 0) - (a.recordedAt || 0));
+  saveLocalHealth();
+  notifyHealthChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const docRef = doc(db, 'users', activeUser.uid, 'health_entries', idStr);
+      await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
+    } catch (err) {
+      console.error("Failed to sync health entry to Firestore:", err);
+    }
+  }
+  return payload;
+}
+
+export async function deleteHealthEntry(entryId, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(entryId);
+  cachedHealthEntries = cachedHealthEntries.filter(e => String(e.id) !== idStr);
+  saveLocalHealth();
+  notifyHealthChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const docRef = doc(db, 'users', activeUser.uid, 'health_entries', idStr);
+      await deleteDoc(docRef);
+    } catch (err) {
+      console.error("Failed to delete health entry from Firestore:", err);
+    }
+  }
+}
+
+export function isHealthProUnlocked() {
+  // Enabled by default for owner build; flip default to 'false' when launching public paywall
+  const stored = localStorage.getItem('thoughtdrop_health_pro_unlocked');
+  return stored === null ? true : stored === 'true';
+}
+
+export function setHealthProUnlocked(unlocked) {
+  localStorage.setItem('thoughtdrop_health_pro_unlocked', String(Boolean(unlocked)));
 }

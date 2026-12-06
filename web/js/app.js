@@ -8,9 +8,10 @@ import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeys
 import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
+import { initHealthModule } from './health.js';
 
 let allNotes = [];
-let activeSection = 'notes'; // 'notes' | 'dates'
+let activeSection = 'notes'; // 'notes' | 'dates' | 'health'
 let activeSmartFilter = 'all'; // 'all', 'voice', 'tasks', 'pinned'
 let selectedCategory = 'all';
 let searchQuery = '';
@@ -32,6 +33,7 @@ function initApp() {
   setupSpeechRecognition();
   setupCameraUpload();
   initAuth();
+  initHealthModule();
 
   onUserChanged((user) => {
     updateAuthUI(user);
@@ -627,7 +629,7 @@ async function maybeRunOneTimeSmartReorg(notes) {
 }
 
 export function switchTopSection(section) {
-  activeSection = section === 'dates' ? 'dates' : 'notes';
+  activeSection = (section === 'dates' || section === 'health') ? section : 'notes';
   document.querySelectorAll('.section-tab-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.section === activeSection);
   });
@@ -675,14 +677,23 @@ function renderNotesGrid() {
     }).join('');
   }
 
-  if (activeSection === 'dates') {
+  const healthSection = document.getElementById('health-section');
+
+  if (activeSection === 'health') {
     if (notesContainer) notesContainer.style.display = 'none';
+    if (datesSection) datesSection.style.display = 'none';
+    if (healthSection) healthSection.style.display = 'block';
+    return;
+  } else if (activeSection === 'dates') {
+    if (notesContainer) notesContainer.style.display = 'none';
+    if (healthSection) healthSection.style.display = 'none';
     if (datesSection) datesSection.style.display = 'flex';
     renderImportantDatesSection();
     return;
   } else {
     if (notesContainer) notesContainer.style.display = 'block';
     if (datesSection) datesSection.style.display = 'none';
+    if (healthSection) healthSection.style.display = 'none';
   }
 
   // Filter regular notes only

@@ -41,7 +41,7 @@
       </div>
     </header>
 
-    <!-- 1.5 Top-Level 2-Section Switcher: 📝 Notes vs. 📅 Important Dates -->
+    <!-- 1.5 Top-Level 3-Section Switcher: 📝 Notes | 📅 Important Dates | 🩺 Health -->
     <div class="section-switcher" id="section-switcher">
       <button class="section-tab-btn active" data-section="notes" id="tab-notes-btn">
         <span>📝 Notes</span>
@@ -50,6 +50,10 @@
       <button class="section-tab-btn" data-section="dates" id="tab-dates-btn">
         <span>📅 Important Dates</span>
         <span class="section-tab-count" id="tab-count-dates">(0)</span>
+      </button>
+      <button class="section-tab-btn" data-section="health" id="tab-health-btn">
+        <span>🩺 Health</span>
+        <span class="section-tab-count" id="tab-count-health">(0)</span>
       </button>
     </div>
 
@@ -147,6 +151,11 @@
       <div class="notes-grid" id="important-dates-grid">
         <!-- Chronological Important Date Cards injected via app.js -->
       </div>
+    </section>
+
+    <!-- SECTION 3: HEALTH VITALS & MEDICAL HISTORY -->
+    <section id="health-section" class="health-section" style="display: none;">
+      <div id="health-dashboard-root"></div>
     </section>
   </div>
 

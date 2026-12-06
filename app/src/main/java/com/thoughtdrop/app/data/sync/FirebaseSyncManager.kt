@@ -10,7 +10,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.thoughtdrop.app.data.local.HealthEntryDao
 import com.thoughtdrop.app.data.local.NoteDao
+import com.thoughtdrop.app.data.model.BiomarkerItem
+import com.thoughtdrop.app.data.model.HealthEntryEntity
+import com.thoughtdrop.app.data.model.MedicineItem
 import com.thoughtdrop.app.data.model.NoteEntity
 import com.thoughtdrop.app.data.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -55,6 +60,7 @@ class FirebaseSyncManager private constructor() {
     private var notesListener: ListenerRegistration? = null
     private var deletedNotesListener: ListenerRegistration? = null
     private var settingsListener: ListenerRegistration? = null
+    private var healthListener: ListenerRegistration? = null
     private val gson = Gson()
 
     init {
@@ -86,7 +92,8 @@ class FirebaseSyncManager private constructor() {
     fun startSync(
         noteDao: NoteDao,
         settingsRepo: SettingsRepository,
-        scope: CoroutineScope
+        scope: CoroutineScope,
+        healthDao: HealthEntryDao? = null
     ) {
         val user = auth.currentUser ?: return
         stopSync()
@@ -328,6 +335,62 @@ class FirebaseSyncManager private constructor() {
                 Log.e(TAG, "Error in initial push to cloud", e)
             }
         }
+
+        // 4. Real-time Health Entries listener (if DAO provided)
+        if (healthDao != null) {
+            val healthRef = firestore.collection("users").document(user.uid).collection("health_entries")
+            healthListener = healthRef.addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        for (change in snapshot.documentChanges) {
+                            if (change.type == DocumentChange.Type.REMOVED) {
+                                healthDao.deleteHealthEntryById(change.document.id)
+                            }
+                        }
+                        for (doc in snapshot.documents) {
+                            val d = doc.data ?: continue
+                            val biomarkersJson = when (val b = d["biomarkers"]) {
+                                is List<*> -> gson.toJson(b)
+                                is String -> b
+                                else -> "[]"
+                            }
+                            val medicinesJson = when (val m = d["medicines"]) {
+                                is List<*> -> gson.toJson(m)
+                                is String -> m
+                                else -> "[]"
+                            }
+                            val entity = HealthEntryEntity(
+                                id = doc.id,
+                                entryType = (d["entryType"] as? String) ?: "vitals",
+                                title = (d["title"] as? String) ?: "Health Entry",
+                                dateStr = (d["dateStr"] as? String) ?: "",
+                                timeStr = (d["timeStr"] as? String) ?: "",
+                                recordedAt = (d["recordedAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                                sugarMgDl = (d["sugarMgDl"] as? Number)?.toInt(),
+                                sugarContext = d["sugarContext"] as? String,
+                                systolic = (d["systolic"] as? Number)?.toInt(),
+                                diastolic = (d["diastolic"] as? Number)?.toInt(),
+                                pulse = (d["pulse"] as? Number)?.toInt(),
+                                weightKg = (d["weightKg"] as? Number)?.toDouble(),
+                                hba1c = (d["hba1c"] as? Number)?.toDouble(),
+                                providerName = (d["providerName"] as? String) ?: "",
+                                summary = (d["summary"] as? String) ?: "",
+                                status = (d["status"] as? String) ?: "normal",
+                                biomarkersJson = biomarkersJson,
+                                medicinesJson = medicinesJson,
+                                attachmentPreview = d["attachmentPreview"] as? String,
+                                attachmentName = d["attachmentName"] as? String,
+                                updatedAt = (d["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                            )
+                            healthDao.upsertHealthEntry(entity)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error processing cloud health entries", e)
+                    }
+                }
+            }
+        }
     }
 
     fun stopSync() {
@@ -337,6 +400,8 @@ class FirebaseSyncManager private constructor() {
         deletedNotesListener = null
         settingsListener?.remove()
         settingsListener = null
+        healthListener?.remove()
+        healthListener = null
     }
 
     suspend fun pushNoteToCloud(note: NoteEntity) {
@@ -466,6 +531,60 @@ class FirebaseSyncManager private constructor() {
             docRef.set(data, SetOptions.merge()).await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to push settings to cloud", e)
+        }
+    }
+
+    suspend fun pushHealthEntryToCloud(entry: HealthEntryEntity) {
+        val user = auth.currentUser ?: return
+        try {
+            val biomarkersType = object : TypeToken<List<Map<String, Any>>>() {}.type
+            val medsType = object : TypeToken<List<Map<String, Any>>>() {}.type
+            val biomarkersList: List<Map<String, Any>> = try {
+                gson.fromJson(entry.biomarkersJson, biomarkersType) ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+            val medsList: List<Map<String, Any>> = try {
+                gson.fromJson(entry.medicinesJson, medsType) ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+
+            val data = hashMapOf<String, Any?>(
+                "id" to entry.id,
+                "entryType" to entry.entryType,
+                "title" to entry.title,
+                "dateStr" to entry.dateStr,
+                "timeStr" to entry.timeStr,
+                "recordedAt" to entry.recordedAt,
+                "sugarMgDl" to entry.sugarMgDl,
+                "sugarContext" to entry.sugarContext,
+                "systolic" to entry.systolic,
+                "diastolic" to entry.diastolic,
+                "pulse" to entry.pulse,
+                "weightKg" to entry.weightKg,
+                "hba1c" to entry.hba1c,
+                "providerName" to entry.providerName,
+                "summary" to entry.summary,
+                "status" to entry.status,
+                "biomarkers" to biomarkersList,
+                "medicines" to medsList,
+                "attachmentPreview" to entry.attachmentPreview,
+                "attachmentName" to entry.attachmentName,
+                "updatedAt" to entry.updatedAt
+            )
+            firestore.collection("users").document(user.uid)
+                .collection("health_entries").document(entry.id)
+                .set(data, SetOptions.merge()).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to push health entry to cloud", e)
+        }
+    }
+
+    suspend fun deleteHealthEntryFromCloud(entryId: String) {
+        val user = auth.currentUser ?: return
+        try {
+            firestore.collection("users").document(user.uid)
+                .collection("health_entries").document(entryId)
+                .delete().await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete health entry from cloud", e)
         }
     }
 }

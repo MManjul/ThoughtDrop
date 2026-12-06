@@ -6,11 +6,13 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.thoughtdrop.app.data.model.HealthEntryEntity
 import com.thoughtdrop.app.data.model.NoteEntity
 
-@Database(entities = [NoteEntity::class], version = 7, exportSchema = false)
+@Database(entities = [NoteEntity::class, HealthEntryEntity::class], version = 8, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
+    abstract fun healthEntryDao(): HealthEntryDao
 
     companion object {
         @Volatile
@@ -51,6 +53,38 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS health_entries (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        entryType TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        dateStr TEXT NOT NULL,
+                        timeStr TEXT NOT NULL,
+                        recordedAt INTEGER NOT NULL,
+                        sugarMgDl INTEGER,
+                        sugarContext TEXT,
+                        systolic INTEGER,
+                        diastolic INTEGER,
+                        pulse INTEGER,
+                        weightKg REAL,
+                        hba1c REAL,
+                        providerName TEXT NOT NULL,
+                        summary TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        biomarkersJson TEXT NOT NULL,
+                        medicinesJson TEXT NOT NULL,
+                        attachmentPreview TEXT,
+                        attachmentName TEXT,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -58,7 +92,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "thoughtdrop_database"
                 )
-                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance

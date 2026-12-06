@@ -87,6 +87,10 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val notes by viewModel.notes.collectAsState()
+    val healthEntries by viewModel.healthEntries.collectAsState()
+    val healthAnalyzing by viewModel.healthAnalyzing.collectAsState()
+    val healthDraft by viewModel.healthDraft.collectAsState()
+    val healthError by viewModel.healthError.collectAsState()
     val isDeviceLockEnabled by viewModel.isDeviceLockEnabled.collectAsState()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
     val categories by viewModel.categories.collectAsState()
@@ -514,10 +518,26 @@ fun HomeScreen(
                                     .clickable { activeSection = 1 }
                             ) {
                                 Text(
-                                    text = "📅 Important Dates ($datesCount)",
-                                    fontSize = 12.5.sp,
+                                    text = "📅 Dates ($datesCount)",
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 1) Color.Black else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (activeSection == 2) accentAmber else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activeSection = 2 }
+                            ) {
+                                Text(
+                                    text = "🩺 Health (${healthEntries.size})",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeSection == 2) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 9.dp)
                                 )
@@ -527,6 +547,7 @@ fun HomeScreen(
                 }
 
                 // 2. Search Capsule (Exact match: compact rounded bar)
+                if (activeSection != 2) {
                 item(key = "search_capsule") {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -597,6 +618,7 @@ fun HomeScreen(
                         }
                     }
                 }
+                } // end if (activeSection != 2)
 
                 if (activeSection == 0) {
                 // 3. Category Filter Pills: All, Voice, Tasks, Pinned
@@ -860,7 +882,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                } else {
+                } else if (activeSection == 1) {
                 // Dedicated Important Dates Section (Section 1)
                 item(key = "important_dates_header") {
                     Surface(
@@ -934,6 +956,15 @@ fun HomeScreen(
                         )
                     }
                 }
+                } else if (activeSection == 2) {
+                    healthDashboardSection(
+                        viewModel = viewModel,
+                        entries = healthEntries,
+                        isAnalyzing = healthAnalyzing,
+                        draft = healthDraft,
+                        errorMsg = healthError,
+                        accentAmber = accentAmber
+                    )
                 }
             }
         }

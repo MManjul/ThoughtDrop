@@ -581,3 +581,118 @@ Return ONLY a raw JSON object with key "results": [ { "id": "...", "category": "
   }
   return [];
 }
+
+/**
+ * Analyze a Health Document (Glucometer photo, BP monitor photo, Lab Report PDF/photo,
+ * Prescription photo, or quick text/voice note) using Gemini Multimodal.
+ */
+export async function analyzeHealthDocument({ fileBase64 = null, mimeType = null, textInput = '' } = {}) {
+  let pool = getGeminiKeys();
+  if (pool.length === 0) {
+    throw new Error("No Gemini API keys found. Add a Gemini key in Settings (⚙) or sign in to sync keys.");
+  }
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const nowTime = new Date().toTimeString().slice(0, 5);
+
+  const prompt = `
+You are an expert personal health assistant & medical document parser.
+Analyze the attached image/PDF (glucometer screen, blood pressure monitor, lab report, or doctor prescription) and/or the user's text note.
+User note: "${textInput || ''}"
+Default today date: "${todayIso}", default time: "${nowTime}".
+
+Extract ALL relevant structured health data into a single JSON object with these exact keys:
+- "entryType": one of "sugar", "bp", "lab", "prescription", "vitals"
+  - Use "sugar" if the primary data is a blood glucose / glucometer reading.
+  - Use "bp" if the primary data is blood pressure / pulse.
+  - Use "lab" if it's a lab test report (HbA1c, CBC, lipid panel, glucose lab test, kidney/liver panel, etc.).
+  - Use "prescription" if it's a doctor's visit note or prescription.
+  - Use "vitals" if it's weight/mixed vitals.
+- "title": short readable title (e.g., "Fasting Blood Sugar", "Morning BP Check", "Thyrocare Diabetes Panel", "Dr. Mehta Consultation").
+- "dateStr": "YYYY-MM-DD" extracted from the report/meter/note, or "${todayIso}" if not shown.
+- "timeStr": "HH:mm" (24h) extracted if shown, or "${nowTime}".
+- "sugarMgDl": integer blood sugar in mg/dL if present (if reading is in mmol/L, multiply by 18 and round), else null.
+- "sugarContext": "Fasting" | "Post-Meal" | "Random" | null.
+- "systolic": integer BP top number if present, else null.
+- "diastolic": integer BP bottom number if present, else null.
+- "pulse": integer heart rate bpm if present, else null.
+- "weightKg": number weight in kg if present, else null.
+- "hba1c": number HbA1c % if present, else null.
+- "providerName": doctor or lab name if shown, else "".
+- "summary": concise 1-3 sentence plain-English summary highlighting key takeaways and anything abnormal.
+- "status": overall status: "normal" | "borderline" | "high" | "low".
+- "biomarkers": array of objects for lab/vitals values: [ { "name": "HbA1c", "value": "6.8", "unit": "%", "refRange": "< 5.7", "status": "high" } ]. Empty array if none.
+- "medicines": array of prescribed/active medicines if any: [ { "name": "Metformin", "dosage": "500 mg", "frequency": "1 tab after dinner", "duration": "30 days" } ]. Empty array if none.
+
+Return ONLY valid raw JSON.
+`.trim();
+
+  const parts = [{ text: prompt }];
+  if (fileBase64 && mimeType) {
+    parts.push({
+      inline_data: {
+        mime_type: mimeType,
+        data: fileBase64
+      }
+    });
+  }
+
+  const requestBody = {
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json"
+    }
+  };
+
+  let lastError = null;
+  for (const entry of pool) {
+    if (entry.isExhausted) continue;
+    for (const modelName of ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          lastError = new Error(errData.error?.message || `HTTP ${response.status}`);
+          continue;
+        }
+        const data = await response.json();
+        const usage = data.usageMetadata || {};
+        recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
+
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = extractAndParseJson(rawText);
+        return {
+          entryType: ['sugar', 'bp', 'lab', 'prescription', 'vitals'].includes(parsed.entryType) ? parsed.entryType : 'vitals',
+          title: parsed.title || 'Health Entry',
+          dateStr: parsed.dateStr || todayIso,
+          timeStr: parsed.timeStr || nowTime,
+          sugarMgDl: Number.isFinite(Number(parsed.sugarMgDl)) && parsed.sugarMgDl !== null ? Math.round(Number(parsed.sugarMgDl)) : null,
+          sugarContext: parsed.sugarContext || null,
+          systolic: Number.isFinite(Number(parsed.systolic)) && parsed.systolic !== null ? Math.round(Number(parsed.systolic)) : null,
+          diastolic: Number.isFinite(Number(parsed.diastolic)) && parsed.diastolic !== null ? Math.round(Number(parsed.diastolic)) : null,
+          pulse: Number.isFinite(Number(parsed.pulse)) && parsed.pulse !== null ? Math.round(Number(parsed.pulse)) : null,
+          weightKg: Number.isFinite(Number(parsed.weightKg)) && parsed.weightKg !== null ? Number(parsed.weightKg) : null,
+          hba1c: Number.isFinite(Number(parsed.hba1c)) && parsed.hba1c !== null ? Number(parsed.hba1c) : null,
+          providerName: parsed.providerName || '',
+          summary: parsed.summary || '',
+          status: ['normal', 'borderline', 'high', 'low'].includes(parsed.status) ? parsed.status : 'normal',
+          biomarkers: Array.isArray(parsed.biomarkers) ? parsed.biomarkers : [],
+          medicines: Array.isArray(parsed.medicines) ? parsed.medicines : []
+        };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+  throw lastError || new Error("Failed to analyze health document with Gemini.");
+}

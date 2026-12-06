@@ -7,8 +7,14 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.annotations.SerializedName
+import com.thoughtdrop.app.data.model.BiomarkerItem
+import com.thoughtdrop.app.data.model.HealthEntryEntity
+import com.thoughtdrop.app.data.model.MedicineItem
 import com.thoughtdrop.app.data.model.NoteEntity
 import com.thoughtdrop.app.data.repository.SettingsRepository
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -632,5 +638,155 @@ class GeminiAudioClient {
             }
         }
         return@withContext emptyList()
+    }
+
+    data class ParsedHealthResponse(
+        val entryType: String = "vitals",
+        val title: String = "Health Entry",
+        val dateStr: String = "",
+        val timeStr: String = "",
+        val sugarMgDl: Int? = null,
+        val sugarContext: String? = null,
+        val systolic: Int? = null,
+        val diastolic: Int? = null,
+        val pulse: Int? = null,
+        val weightKg: Double? = null,
+        val hba1c: Double? = null,
+        val providerName: String = "",
+        val summary: String = "",
+        val status: String = "normal",
+        val biomarkers: List<BiomarkerItem> = emptyList(),
+        val medicines: List<MedicineItem> = emptyList()
+    )
+
+    suspend fun analyzeHealthMedia(
+        mediaBytes: ByteArray?,
+        mimeType: String?,
+        textInput: String,
+        settingsRepo: SettingsRepository
+    ): Result<HealthEntryEntity> = withContext(Dispatchers.IO) {
+        val pool = settingsRepo.getAllKeys().filter { !it.isExhausted }
+            .ifEmpty { settingsRepo.getAllKeys() }
+        if (pool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No Gemini API key configured in Settings."))
+        }
+
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val nowTime = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+
+        val prompt = """
+You are an expert personal health assistant & medical document parser.
+Analyze the attached image/PDF (glucometer, BP monitor, lab report, or prescription) and/or the user's text note.
+User note: "$textInput"
+Default date: "$todayIso", default time: "$nowTime".
+
+Extract structured JSON with these exact keys:
+- "entryType": "sugar" | "bp" | "lab" | "prescription" | "vitals"
+- "title": short readable title (e.g., "Fasting Blood Sugar", "Morning BP Check", "Diabetes Lab Panel", "Dr. Visit")
+- "dateStr": "YYYY-MM-DD" or "$todayIso"
+- "timeStr": "HH:mm" or "$nowTime"
+- "sugarMgDl": integer blood sugar in mg/dL (convert mmol/L * 18), or null
+- "sugarContext": "Fasting" | "Post-Meal" | "Random" | null
+- "systolic": integer or null
+- "diastolic": integer or null
+- "pulse": integer or null
+- "weightKg": number or null
+- "hba1c": number or null
+- "providerName": doctor or lab name, or ""
+- "summary": 1-3 sentence plain-English takeaway
+- "status": "normal" | "borderline" | "high" | "low"
+- "biomarkers": [ { "name": "", "value": "", "unit": "", "refRange": "", "status": "normal" } ]
+- "medicines": [ { "name": "", "dosage": "", "frequency": "", "duration": "" } ]
+
+Return ONLY raw valid JSON.
+        """.trimIndent()
+
+        val partsList = mutableListOf<Map<String, Any>>(mapOf("text" to prompt))
+        if (mediaBytes != null && mediaBytes.isNotEmpty() && !mimeType.isNullOrBlank()) {
+            val encoded = Base64.encodeToString(mediaBytes, Base64.NO_WRAP)
+            partsList.add(
+                mapOf(
+                    "inline_data" to mapOf(
+                        "mime_type" to mimeType,
+                        "data" to encoded
+                    )
+                )
+            )
+        }
+
+        val payload = mapOf(
+            "contents" to listOf(mapOf("parts" to partsList)),
+            "generationConfig" to mapOf(
+                "temperature" to 0.1,
+                "responseMimeType" to "application/json"
+            )
+        )
+
+        var lastError: Exception? = null
+        for (entry in pool) {
+            for (model in listOf("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-flash-latest")) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                        .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val parsed = client.newCall(request).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            lastError = IllegalStateException("HTTP ${resp.code}")
+                            return@use null
+                        }
+                        val bodyStr = resp.body?.string() ?: return@use null
+                        val root = gson.fromJson(bodyStr, JsonObject::class.java)
+                        val text = root.getAsJsonArray("candidates")
+                            ?.get(0)?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.get(0)?.asJsonObject
+                            ?.get("text")?.asString ?: return@use null
+                        val cleaned = text.trim()
+                            .removePrefix("```json")
+                            .removePrefix("```")
+                            .removeSuffix("```")
+                            .trim()
+                        gson.fromJson(cleaned, ParsedHealthResponse::class.java)
+                    }
+                    if (parsed != null) {
+                        val dStr = parsed.dateStr.ifBlank { todayIso }
+                        val tStr = parsed.timeStr.ifBlank { nowTime }
+                        val recAt = try {
+                            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).parse("$dStr $tStr")?.time
+                                ?: System.currentTimeMillis()
+                        } catch (_: Exception) {
+                            System.currentTimeMillis()
+                        }
+                        val entity = HealthEntryEntity(
+                            id = System.currentTimeMillis().toString(),
+                            entryType = parsed.entryType.ifBlank { "vitals" },
+                            title = parsed.title.ifBlank { "Health Entry" },
+                            dateStr = dStr,
+                            timeStr = tStr,
+                            recordedAt = recAt,
+                            sugarMgDl = parsed.sugarMgDl,
+                            sugarContext = parsed.sugarContext,
+                            systolic = parsed.systolic,
+                            diastolic = parsed.diastolic,
+                            pulse = parsed.pulse,
+                            weightKg = parsed.weightKg,
+                            hba1c = parsed.hba1c,
+                            providerName = parsed.providerName,
+                            summary = parsed.summary,
+                            status = parsed.status.ifBlank { "normal" },
+                            biomarkersJson = gson.toJson(parsed.biomarkers),
+                            medicinesJson = gson.toJson(parsed.medicines),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                        return@withContext Result.success(entity)
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+        }
+        Result.failure(lastError ?: IllegalStateException("Failed to analyze health document."))
     }
 }

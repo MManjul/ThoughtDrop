@@ -413,6 +413,14 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_REORG_V1, true).apply()
     }
 
+    fun isHealthProUnlocked(): Boolean {
+        return prefs.getBoolean(KEY_HEALTH_PRO_UNLOCKED, true)
+    }
+
+    fun setHealthProUnlocked(unlocked: Boolean) {
+        prefs.edit().putBoolean(KEY_HEALTH_PRO_UNLOCKED, unlocked).apply()
+    }
+
     companion object {
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_API_POOL_JSON = "gemini_api_pool_json"
@@ -423,6 +431,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_AI_ENGINE = "selected_ai_engine"
         private const val KEY_DEVICE_LOCK_ENABLED = "device_lock_enabled"
         private const val KEY_SMART_REORG_V1 = "smart_reorg_v1_done"
+        private const val KEY_HEALTH_PRO_UNLOCKED = "health_pro_unlocked"
 
         const val ENGINE_AUTO = "auto"     // Gemini primary -> Groq fallback
         const val ENGINE_GEMINI = "gemini" // Pure Gemini Multimodal

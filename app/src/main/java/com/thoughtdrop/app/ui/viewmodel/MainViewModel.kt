@@ -20,6 +20,7 @@ import com.thoughtdrop.app.audio.RecordingState
 import com.thoughtdrop.app.audio.VoiceRecorder
 import com.thoughtdrop.app.data.ai.GeminiAudioClient
 import com.thoughtdrop.app.data.model.AudioRecord
+import com.thoughtdrop.app.data.model.HealthEntryEntity
 import com.thoughtdrop.app.data.model.NoteEntity
 import com.thoughtdrop.app.data.repository.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +50,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val app = application as ThoughtDropApp
     private val noteDao = app.database.noteDao()
+    private val healthDao = app.database.healthEntryDao()
     val settingsRepo = app.settingsRepository
 
     val voiceRecorder = VoiceRecorder(application)
@@ -68,7 +70,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             syncManager.currentUser.collect { user ->
                 if (user != null) {
-                    syncManager.startSync(noteDao, settingsRepo, viewModelScope)
+                    syncManager.startSync(noteDao, settingsRepo, viewModelScope, healthDao)
                 } else {
                     syncManager.stopSync()
                 }
@@ -751,6 +753,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissCalendarConsent() {
         _calendarConsentRequest.value = null
+    }
+
+    // ==========================================
+    // HEALTH VITALS & HISTORY (PRO HUB)
+    // ==========================================
+    val healthEntries: StateFlow<List<HealthEntryEntity>> = healthDao.getAllHealthEntries()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _healthAnalyzing = MutableStateFlow(false)
+    val healthAnalyzing: StateFlow<Boolean> = _healthAnalyzing.asStateFlow()
+
+    private val _healthDraft = MutableStateFlow<HealthEntryEntity?>(null)
+    val healthDraft: StateFlow<HealthEntryEntity?> = _healthDraft.asStateFlow()
+
+    private val _healthError = MutableStateFlow<String?>(null)
+    val healthError: StateFlow<String?> = _healthError.asStateFlow()
+
+    fun analyzeHealthInput(
+        bytes: ByteArray?,
+        mimeType: String?,
+        textInput: String,
+        attachmentPreview: String? = null,
+        attachmentName: String? = null
+    ) {
+        viewModelScope.launch {
+            _healthAnalyzing.value = true
+            _healthError.value = null
+            val res = geminiClient.analyzeHealthMedia(bytes, mimeType, textInput, settingsRepo)
+            _healthAnalyzing.value = false
+            res.onSuccess { entity ->
+                _healthDraft.value = entity.copy(
+                    attachmentPreview = attachmentPreview,
+                    attachmentName = attachmentName
+                )
+            }.onFailure { err ->
+                _healthError.value = err.message ?: "Failed to analyze health document."
+            }
+        }
+    }
+
+    fun saveHealthDraft(entry: HealthEntryEntity) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            healthDao.upsertHealthEntry(entry)
+            syncManager.pushHealthEntryToCloud(entry)
+            _healthDraft.value = null
+        }
+    }
+
+    fun clearHealthDraft() {
+        _healthDraft.value = null
+        _healthError.value = null
+    }
+
+    fun deleteHealthEntry(id: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            healthDao.deleteHealthEntryById(id)
+            syncManager.deleteHealthEntryFromCloud(id)
+        }
     }
 
     override fun onCleared() {
