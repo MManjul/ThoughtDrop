@@ -83,6 +83,24 @@ object CalendarUtils {
         }
     }
 
+    /**
+     * Attempts to dismiss/disable an external Clock app alarm matching the note's label.
+     */
+    fun dismissDeviceAlarm(context: Context, label: String) {
+        if (label.isBlank()) return
+        try {
+            val intent = Intent(AlarmClock.ACTION_DISMISS_ALARM).apply {
+                putExtra(AlarmClock.EXTRA_ALARM_SEARCH_MODE, AlarmClock.ALARM_SEARCH_MODE_LABEL)
+                putExtra(AlarmClock.EXTRA_MESSAGE, label)
+                putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            // Device Clock app may not support silent dismiss
+        }
+    }
+
     fun getTomorrowMorningMillis(): Long {
         return Calendar.getInstance().apply {
             add(Calendar.DAY_OF_YEAR, 1)

@@ -302,19 +302,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    // Voice Command Handler: Automatically set phone reminder without manual UI interaction
+                    // Voice Command Handler: Schedule cancellable in-app alarm for this note
                     if (parsed.hasReminder) {
                         val reminderTitle = parsed.reminderTask?.ifBlank { note.title } ?: note.title
                         val hour = parsed.reminderHour ?: 9
                         val minute = parsed.reminderMinute ?: 0
-                        val scheduled = com.thoughtdrop.app.ui.util.CalendarUtils.setSilentDeviceAlarm(
+                        val scheduled = com.thoughtdrop.app.reminder.ReminderScheduler.scheduleReminder(
                             context = getApplication(),
-                            taskTitle = reminderTitle,
+                            noteId = savedNote.id,
+                            title = reminderTitle,
                             hour = hour,
                             minute = minute
                         )
                         if (scheduled) {
-                            android.util.Log.i("MainViewModel", "Auto-set device alarm: $hour:$minute for $reminderTitle")
+                            android.util.Log.i("MainViewModel", "Auto-set cancellable alarm: $hour:$minute for $reminderTitle (id=${savedNote.id})")
                         }
                     }
 
@@ -435,14 +436,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     noteDao.updateNote(updatedNote)
                     syncManager.pushNoteToCloud(updatedNote)
 
-                    // Auto-set phone reminder if voice command was detected in follow-up
+                    // Auto-set cancellable alarm if voice command was detected in follow-up
                     if (parsed.hasReminder) {
                         val reminderTitle = parsed.reminderTask?.ifBlank { updatedNote.title } ?: updatedNote.title
                         val hour = parsed.reminderHour ?: 9
                         val minute = parsed.reminderMinute ?: 0
-                        com.thoughtdrop.app.ui.util.CalendarUtils.setSilentDeviceAlarm(
+                        com.thoughtdrop.app.reminder.ReminderScheduler.scheduleReminder(
                             context = getApplication(),
-                            taskTitle = reminderTitle,
+                            noteId = updatedNote.id,
+                            title = reminderTitle,
                             hour = hour,
                             minute = minute
                         )
@@ -632,6 +634,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteNote(note: NoteEntity) {
         viewModelScope.launch {
             audioPlayer.stop()
+            com.thoughtdrop.app.reminder.ReminderScheduler.cancelReminder(getApplication(), note.id)
+            com.thoughtdrop.app.ui.util.CalendarUtils.dismissDeviceAlarm(getApplication(), note.title)
             note.getAudioRecords().forEach { record ->
                 try { File(record.path).delete() } catch (_: Exception) {}
             }

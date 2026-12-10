@@ -186,16 +186,17 @@ class QuickRecordActivity : ComponentActivity() {
             ticker.cancel()
 
             result.onSuccess { parsed ->
-                saveNoteToDatabase(app, parsed, audioFile, durationSeconds)
+                val insertedId = saveNoteToDatabase(app, parsed, audioFile, durationSeconds)
 
-                // Voice Command Auto Reminder
+                // Voice Command Auto Reminder (cancellable on note deletion)
                 if (parsed.hasReminder) {
                     val task = parsed.reminderTask?.ifBlank { parsed.title } ?: parsed.title
                     val hour = parsed.reminderHour ?: 9
                     val minute = parsed.reminderMinute ?: 0
-                    com.thoughtdrop.app.ui.util.CalendarUtils.setSilentDeviceAlarm(
+                    com.thoughtdrop.app.reminder.ReminderScheduler.scheduleReminder(
                         context = applicationContext,
-                        taskTitle = task,
+                        noteId = insertedId,
+                        title = task,
                         hour = hour,
                         minute = minute
                     )
@@ -219,7 +220,7 @@ class QuickRecordActivity : ComponentActivity() {
         parsed: ParsedNoteResult,
         audioFile: File,
         durationSeconds: Int
-    ) {
+    ): Long {
         val noteEntity = NoteEntity(
             title = parsed.title.ifBlank { "Voice Thought" },
             category = parsed.category.ifBlank { "Idea" },
@@ -232,7 +233,7 @@ class QuickRecordActivity : ComponentActivity() {
             durationSeconds = durationSeconds,
             createdAt = System.currentTimeMillis()
         )
-        app.database.noteDao().insertNote(noteEntity)
+        return app.database.noteDao().insertNote(noteEntity)
     }
 
     private fun cancelAndExit() {
