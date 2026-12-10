@@ -282,6 +282,14 @@ class FirebaseSyncManager private constructor() {
                 if (!cloudEngine.isNullOrBlank()) {
                     settingsRepo.setSelectedEngine(cloudEngine)
                 }
+                val cloudLang = data["preferredLanguage"] as? String
+                if (!cloudLang.isNullOrBlank()) {
+                    settingsRepo.setPreferredLanguage(cloudLang)
+                }
+                val cloudOutputMode = data["outputLanguageMode"] as? String
+                if (!cloudOutputMode.isNullOrBlank()) {
+                    settingsRepo.setOutputLanguageMode(cloudOutputMode)
+                }
             }
         }
 
@@ -528,7 +536,9 @@ class FirebaseSyncManager private constructor() {
                 "geminiPool" to geminiPool,
                 "groqPool" to groqPool,
                 "selectedModel" to settingsRepo.getSelectedModel(),
-                "selectedEngine" to settingsRepo.getSelectedEngine()
+                "selectedEngine" to settingsRepo.getSelectedEngine(),
+                "preferredLanguage" to settingsRepo.getPreferredLanguage(),
+                "outputLanguageMode" to settingsRepo.getOutputLanguageMode()
             )
 
             docRef.set(data, SetOptions.merge()).await()

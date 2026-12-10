@@ -182,6 +182,14 @@ export async function initDb(user) {
             localStorage.setItem('thoughtdrop_selected_engine', data.selectedEngine);
             changed = true;
           }
+          if (data.preferredLanguage) {
+            localStorage.setItem('thoughtdrop_preferred_language', data.preferredLanguage);
+            changed = true;
+          }
+          if (data.outputLanguageMode) {
+            localStorage.setItem('thoughtdrop_output_language_mode', data.outputLanguageMode);
+            changed = true;
+          }
           if (changed && typeof window.onAiKeysSynced === 'function') {
             window.onAiKeysSynced(data);
           }
@@ -385,6 +393,8 @@ export async function saveAiKeysToFirestore() {
       const groqKey = localStorage.getItem('thoughtdrop_groq_key') || '';
       const selectedModel = localStorage.getItem('thoughtdrop_selected_model') || 'gemini-4-hydrogen';
       const selectedEngine = localStorage.getItem('thoughtdrop_selected_engine') || 'auto';
+      const preferredLanguage = localStorage.getItem('thoughtdrop_preferred_language') || 'auto';
+      const outputLanguageMode = localStorage.getItem('thoughtdrop_output_language_mode') || 'same';
 
       let geminiPool = [];
       let groqPool = [];
@@ -399,6 +409,8 @@ export async function saveAiKeysToFirestore() {
         groqPool: groqPool,
         selectedModel: selectedModel,
         selectedEngine: selectedEngine,
+        preferredLanguage: preferredLanguage,
+        outputLanguageMode: outputLanguageMode,
         updatedAt: Date.now()
       }, { merge: true });
     } catch (err) {

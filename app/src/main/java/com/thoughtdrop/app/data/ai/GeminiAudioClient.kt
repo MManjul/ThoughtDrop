@@ -73,6 +73,7 @@ class GeminiAudioClient {
         val promptText = """
             You are an elite thinking partner and executive note taker.
             Today's date is $todayStr.
+            ${settingsRepo.getLanguageInstruction()}
             Listen carefully to this voice note and break it down cleanly into structured, highly readable sections.
             
             Return JSON with EXACTLY these fields:
@@ -985,6 +986,7 @@ Return ONLY raw valid JSON.
 
         val prompt = """
 You are a clear, supportive personal health analyst.
+${settingsRepo.getLanguageInstruction()}
 Based ONLY on the verified patient stats from $startDate to $endDate below, produce a concise, doctor-friendly summary. Do NOT invent any numbers not in the data.
 
 Stats:

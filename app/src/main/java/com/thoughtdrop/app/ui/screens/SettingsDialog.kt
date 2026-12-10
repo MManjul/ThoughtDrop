@@ -533,6 +533,79 @@ fun SettingsDialog(
                     }
 
                     // -----------------------------------------------------------------
+                    // SECTION: VOICE & INDIAN LANGUAGE
+                    // -----------------------------------------------------------------
+                    SectionHeader(title = "VOICE & INDIAN LANGUAGE", subtitle = "Auto-detect or pick your preferred Indian language")
+
+                    var selectedLang by remember { mutableStateOf(settingsRepo.getPreferredLanguage()) }
+                    var selectedOutputMode by remember { mutableStateOf(settingsRepo.getOutputLanguageMode()) }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsRepository.INDIAN_LANGUAGES.chunked(2).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { (code, label) ->
+                                    val isSel = selectedLang == code
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (isSel) Color(0xFF0A241E) else Color(0xFF0E1613),
+                                        border = BorderStroke(1.dp, if (isSel) accentEmerald else Color(0xFF1F2937)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                selectedLang = code
+                                                settingsRepo.setPreferredLanguage(code)
+                                            }
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (isSel) Color.White else Color(0xFFD1D5DB),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                        )
+                                    }
+                                }
+                                if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "same" to "Keep Spoken Language",
+                                "english" to "Translate to English"
+                            ).forEach { (modeKey, modeLabel) ->
+                                val isSel = selectedOutputMode == modeKey
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (isSel) Color(0x2838BDF8) else Color(0xFF0E1613),
+                                    border = BorderStroke(1.dp, if (isSel) Color(0xFF38BDF8) else Color(0xFF1F2937)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable {
+                                            selectedOutputMode = modeKey
+                                            settingsRepo.setOutputLanguageMode(modeKey)
+                                        }
+                                ) {
+                                    Text(
+                                        text = modeLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isSel) Color(0xFFBAE6FD) else Color(0xFF9CA3AF),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // -----------------------------------------------------------------
                     // SECTION: GEMINI REASONING MODEL
                     // -----------------------------------------------------------------
                     SectionHeader(title = "GEMINI REASONING MODEL", subtitle = "Flagship sub-second synthesis tier")

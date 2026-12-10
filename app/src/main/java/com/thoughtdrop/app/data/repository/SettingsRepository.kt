@@ -421,6 +421,33 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_HEALTH_PRO_UNLOCKED, unlocked).apply()
     }
 
+    fun getPreferredLanguage(): String {
+        return prefs.getString(KEY_PREFERRED_LANGUAGE, "auto") ?: "auto"
+    }
+
+    fun setPreferredLanguage(lang: String) {
+        prefs.edit().putString(KEY_PREFERRED_LANGUAGE, lang).apply()
+    }
+
+    fun getOutputLanguageMode(): String {
+        return prefs.getString(KEY_OUTPUT_LANGUAGE_MODE, "same") ?: "same"
+    }
+
+    fun setOutputLanguageMode(mode: String) {
+        prefs.edit().putString(KEY_OUTPUT_LANGUAGE_MODE, mode).apply()
+    }
+
+    fun getLanguageInstruction(): String {
+        val pref = getPreferredLanguage()
+        val mode = getOutputLanguageMode()
+        val label = INDIAN_LANGUAGES.firstOrNull { it.first == pref }?.second ?: pref
+        return if (mode == "english") {
+            "LANGUAGE RULE: The user may speak or type in English, Hindi, Marathi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, or Hinglish (hint: $label). Understand it accurately and write title, summary, keyPoints, actionItems, and narrative in clear English."
+        } else {
+            "LANGUAGE RULE: The user may speak or type in English, Hindi, Marathi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, or Hinglish (hint: $label). Auto-detect the user's language and write title, summary, keyPoints, and actionItems in that SAME language (keep category as 1 English word for filtering)."
+        }
+    }
+
     companion object {
         private const val KEY_API_KEY = "gemini_api_key"
         private const val KEY_API_POOL_JSON = "gemini_api_pool_json"
@@ -432,6 +459,22 @@ class SettingsRepository(context: Context) {
         private const val KEY_DEVICE_LOCK_ENABLED = "device_lock_enabled"
         private const val KEY_SMART_REORG_V1 = "smart_reorg_v1_done"
         private const val KEY_HEALTH_PRO_UNLOCKED = "health_pro_unlocked"
+        private const val KEY_PREFERRED_LANGUAGE = "preferred_language"
+        private const val KEY_OUTPUT_LANGUAGE_MODE = "output_language_mode"
+
+        val INDIAN_LANGUAGES = listOf(
+            "auto" to "Auto-Detect (Indian & English)",
+            "en-IN" to "English (India)",
+            "hi-IN" to "Hindi (हिन्दी)",
+            "mr-IN" to "Marathi (मराठी)",
+            "gu-IN" to "Gujarati (ગુજરાતી)",
+            "ta-IN" to "Tamil (தமிழ்)",
+            "te-IN" to "Telugu (తెలుగు)",
+            "kn-IN" to "Kannada (ಕನ್ನಡ)",
+            "ml-IN" to "Malayalam (മലയാളം)",
+            "bn-IN" to "Bengali (বাংলা)",
+            "pa-IN" to "Punjabi (ਪੰਜਾਬੀ)"
+        )
 
         const val ENGINE_AUTO = "auto"     // Gemini primary -> Groq fallback
         const val ENGINE_GEMINI = "gemini" // Pure Gemini Multimodal

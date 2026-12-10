@@ -270,6 +270,38 @@ export async function refineAudioWithAI(audioBase64, mimeType = 'audio/webm', us
   return await refineWithGemini('', userCategory, preferredModel, { base64: audioBase64, mimeType });
 }
 
+const INDIAN_LANG_LABELS = {
+  'auto': 'Auto-Detect (Indian Languages & English)',
+  'en-IN': 'English (India)',
+  'hi-IN': 'Hindi (हिन्दी)',
+  'mr-IN': 'Marathi (मराठी)',
+  'gu-IN': 'Gujarati (ગુજરાતી)',
+  'ta-IN': 'Tamil (தமிழ்)',
+  'te-IN': 'Telugu (తెలుగు)',
+  'kn-IN': 'Kannada (ಕನ್ನಡ)',
+  'ml-IN': 'Malayalam (മലയാളം)',
+  'bn-IN': 'Bengali (বাংলা)',
+  'pa-IN': 'Punjabi (ਪੰਜਾਬੀ)'
+};
+
+export function getPreferredLanguage() {
+  return (typeof localStorage !== 'undefined' && localStorage.getItem('thoughtdrop_preferred_language')) || 'auto';
+}
+
+export function getOutputLanguageMode() {
+  return (typeof localStorage !== 'undefined' && localStorage.getItem('thoughtdrop_output_language_mode')) || 'same';
+}
+
+export function getLanguageInstruction() {
+  const pref = getPreferredLanguage();
+  const mode = getOutputLanguageMode();
+  const prefLabel = INDIAN_LANG_LABELS[pref] || pref;
+  if (mode === 'english') {
+    return `LANGUAGE RULE: The user may speak or type in English, Hindi, Marathi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, or Hinglish (hint: ${prefLabel}). Understand it accurately and write title, summary, keyPoints, actionItems, and narrative in clear English.`;
+  }
+  return `LANGUAGE RULE: The user may speak or type in English, Hindi, Marathi, Gujarati, Tamil, Telugu, Kannada, Malayalam, Bengali, Punjabi, or Hinglish (hint: ${prefLabel}). Auto-detect the user's language and write title, summary, keyPoints, and actionItems in that SAME language (keep "category" as 1 English word for filtering).`;
+}
+
 /**
  * Shared Refinement Prompt Builder (Includes Today's Date for Calendar Extraction)
  */
@@ -281,6 +313,7 @@ function buildRefinementPrompt(rawText, userCategory) {
   return `
 You are an elite thinking partner and executive note taker.
 Today's date is ${todayIso} (${dayName}).
+${getLanguageInstruction()}
 Analyze the following written note / thoughts and refine it into structured, highly readable sections.
 
 User suggested category (optional): "${userCategory}"
@@ -712,6 +745,7 @@ export async function generateHealthRangeReport({ startDate, endDate, statsText 
 
   const prompt = `
 You are a clear, supportive personal health analyst.
+${getLanguageInstruction()}
 Based ONLY on the verified patient stats from ${startDate} to ${endDate} below, produce a concise, doctor-friendly summary. Do NOT invent any numbers not in the data.
 
 Stats:

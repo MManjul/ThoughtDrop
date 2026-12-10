@@ -5,7 +5,7 @@
 
 import { initAuth, loginWithGoogle, authorizeGoogleCalendar, logout, getCurrentUser, onUserChanged } from './auth.js';
 import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore } from './db.js';
-import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, calculateEstimatedCost, resetTokenStats } from './ai.js';
+import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, getPreferredLanguage, getOutputLanguageMode, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
 import { initHealthModule } from './health.js';
@@ -245,7 +245,8 @@ function setupSpeechRecognition() {
     recognition = new SpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
-    recognition.lang = 'en-US';
+    const prefLang = getPreferredLanguage();
+    recognition.lang = prefLang === 'auto' ? 'en-IN' : prefLang;
 
     recognition.onresult = (event) => {
       let finals = '';
@@ -1018,6 +1019,10 @@ export function openSettingsModal() {
   const currentModel = getSelectedModel();
   const modelSelect = document.getElementById('gemini-model-select');
   if (modelSelect) modelSelect.value = currentModel;
+  const langSelect = document.getElementById('preferred-language-select');
+  if (langSelect) langSelect.value = getPreferredLanguage();
+  const modeSelect = document.getElementById('output-language-mode-select');
+  if (modeSelect) modeSelect.value = getOutputLanguageMode();
   document.getElementById('settings-modal')?.classList.add('active');
 }
 
@@ -1414,6 +1419,17 @@ export function saveSettings() {
     localStorage.setItem('thoughtdrop_selected_model', modelSelect.value);
     const heroLabel = document.getElementById('hero-model-label');
     if (heroLabel) heroLabel.textContent = modelSelect.value.toUpperCase();
+  }
+  const langSelect = document.getElementById('preferred-language-select');
+  if (langSelect) {
+    localStorage.setItem('thoughtdrop_preferred_language', langSelect.value);
+    if (recognition) {
+      recognition.lang = langSelect.value === 'auto' ? 'en-IN' : langSelect.value;
+    }
+  }
+  const modeSelect = document.getElementById('output-language-mode-select');
+  if (modeSelect) {
+    localStorage.setItem('thoughtdrop_output_language_mode', modeSelect.value);
   }
   saveAiKeysToFirestore();
   closeSettingsModal();
