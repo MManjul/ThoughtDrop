@@ -187,23 +187,23 @@ fun GlowingEmberOrb(
         for (k in allPoints.indices) {
             val pt = allPoints[k]
             if (pt.isFront) {
-                // Determine particle color palette based on depth & specular highlight (warm amber, no harsh white glare)
+                // Determine particle color palette based on depth & specular highlight
                 val dotColor = when {
-                    pt.specularFactor > 0.65f -> Color(0xFFFDE68A) // Soft warm gold highlight (toned down from bright white)
-                    pt.depthFactor > 0.70f -> Color(0xFFFCD34D)    // Rich golden amber
+                    pt.specularFactor > 0.72f -> Color(0xFFFFFDF5) // Crisp crystal highlight (tighter area to avoid glare)
+                    pt.depthFactor > 0.70f -> Color(0xFFFEF3C7)    // Luminous champagne gold
                     pt.depthFactor > 0.45f -> secondaryAccent      // Bright warm gold (0xFFFBBF24)
                     pt.depthFactor > 0.25f -> primaryAccent        // Radiant amber (0xFFF59E0B)
                     else -> Color(0xFFD97706)                      // Deep sunset ember
                 }
 
-                val alpha = (0.30f + pt.depthFactor * 0.56f).coerceIn(0.22f, 0.86f)
+                val alpha = (0.35f + pt.depthFactor * 0.65f).coerceIn(0.25f, 1f)
                 val dotSize = (frontDotMin + pt.depthFactor * (frontDotMax - frontDotMin) + (if (isThinking) 0.4f else 0f)) * (1f + amplitude * 0.2f)
 
-                // Soft warm halo for highlight particles (subtle instead of bright white bloom)
-                if (pt.specularFactor > 0.70f) {
+                // Controlled specular glow (prevents blown-out white patch while keeping crisp 3D depth)
+                if (pt.specularFactor > 0.74f) {
                     drawCircle(
-                        color = Color(0x33F59E0B),
-                        radius = dotSize * 1.45f,
+                        color = Color(0x38FFFBEB),
+                        radius = dotSize * 1.35f,
                         center = Offset(pt.px, pt.py)
                     )
                 }
