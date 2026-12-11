@@ -187,23 +187,23 @@ fun GlowingEmberOrb(
         for (k in allPoints.indices) {
             val pt = allPoints[k]
             if (pt.isFront) {
-                // Determine particle color palette based on depth & specular highlight
+                // Determine particle color palette based on depth & specular highlight (warm amber, no harsh white glare)
                 val dotColor = when {
-                    pt.specularFactor > 0.60f -> Color(0xFFFFFDF5) // Brilliant crystal warm white
-                    pt.depthFactor > 0.70f -> Color(0xFFFEF3C7)     // Luminous champagne gold
-                    pt.depthFactor > 0.45f -> secondaryAccent       // Bright warm gold (0xFFFBBF24)
-                    pt.depthFactor > 0.25f -> primaryAccent         // Radiant amber (0xFFF59E0B)
-                    else -> Color(0xFFD97706)                       // Deep sunset ember
+                    pt.specularFactor > 0.65f -> Color(0xFFFDE68A) // Soft warm gold highlight (toned down from bright white)
+                    pt.depthFactor > 0.70f -> Color(0xFFFCD34D)    // Rich golden amber
+                    pt.depthFactor > 0.45f -> secondaryAccent      // Bright warm gold (0xFFFBBF24)
+                    pt.depthFactor > 0.25f -> primaryAccent        // Radiant amber (0xFFF59E0B)
+                    else -> Color(0xFFD97706)                      // Deep sunset ember
                 }
 
-                val alpha = (0.35f + pt.depthFactor * 0.65f).coerceIn(0.25f, 1f)
+                val alpha = (0.30f + pt.depthFactor * 0.56f).coerceIn(0.22f, 0.86f)
                 val dotSize = (frontDotMin + pt.depthFactor * (frontDotMax - frontDotMin) + (if (isThinking) 0.4f else 0f)) * (1f + amplitude * 0.2f)
 
-                // Soft specular glow for highlight particles
-                if (pt.specularFactor > 0.65f) {
+                // Soft warm halo for highlight particles (subtle instead of bright white bloom)
+                if (pt.specularFactor > 0.70f) {
                     drawCircle(
-                        color = Color(0x66FFFBEB),
-                        radius = dotSize * 1.7f,
+                        color = Color(0x33F59E0B),
+                        radius = dotSize * 1.45f,
                         center = Offset(pt.px, pt.py)
                     )
                 }

@@ -66,6 +66,10 @@ export async function initDb(user) {
     fbConfigStr = JSON.stringify(DEFAULT_FIREBASE_CONFIG);
   }
 
+  // Immediately render local cache so UI never stalls waiting for cloud handshake
+  loadLocalNotes();
+  loadLocalHealth();
+
   if (fbConfigStr && activeUser && activeUser.isCloud) {
     try {
       const config = JSON.parse(fbConfigStr);
@@ -296,6 +300,16 @@ export async function saveNote(note, user) {
     } catch (_) {}
   }
 
+  // Optimistic local save FIRST so Web UI updates instantly without waiting on network
+  const existingIdx = cachedNotes.findIndex(n => String(n.id) === String(noteId));
+  if (existingIdx >= 0) {
+    cachedNotes[existingIdx] = noteData;
+  } else {
+    cachedNotes.unshift(noteData);
+  }
+  saveLocalNotes();
+  notifyNotesChanged();
+
   if (db && activeUser && activeUser.isCloud) {
     try {
       const docRef = doc(db, 'users', activeUser.uid, 'notes', noteId);
@@ -304,7 +318,7 @@ export async function saveNote(note, user) {
       const tombstoneRef = doc(db, 'users', activeUser.uid, 'deleted_notes', noteId);
       deleteDoc(tombstoneRef).catch(() => {});
     } catch (err) {
-      console.error("Firestore save failed, saving locally:", err);
+      console.error("Firestore save failed, saved locally:", err);
       if (typeof window.showSyncWarning === 'function') {
         window.showSyncWarning("Cloud sync error: " + err.message);
       }
@@ -315,15 +329,6 @@ export async function saveNote(note, user) {
     }
   }
 
-  // Local save
-  const existingIdx = cachedNotes.findIndex(n => String(n.id) === String(noteId));
-  if (existingIdx >= 0) {
-    cachedNotes[existingIdx] = noteData;
-  } else {
-    cachedNotes.unshift(noteData);
-  }
-  saveLocalNotes();
-  notifyNotesChanged();
   return noteData;
 }
 

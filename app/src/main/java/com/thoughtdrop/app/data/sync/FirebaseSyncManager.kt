@@ -132,8 +132,10 @@ class FirebaseSyncManager private constructor() {
                             }
                         }
 
-                        // B. Process document additions and updates
-                        for (doc in snapshot.documents) {
+                        // B. Process only ADDED / MODIFIED document changes (avoids rewriting unchanged notes)
+                        for (change in snapshot.documentChanges) {
+                            if (change.type == DocumentChange.Type.REMOVED) continue
+                            val doc = change.document
                             val data = doc.data ?: continue
                             val noteIdStr = doc.id
                             val rawCreatedAt = (data["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
@@ -217,7 +219,9 @@ class FirebaseSyncManager private constructor() {
                                     recurrenceRule = if (data.containsKey("recurrenceRule")) recurrenceRule else existingNote.recurrenceRule,
                                     recurrenceLabel = if (data.containsKey("recurrenceLabel")) recurrenceLabel else existingNote.recurrenceLabel
                                 )
-                                noteDao.updateNote(updated)
+                                if (updated != existingNote) {
+                                    noteDao.updateNote(updated)
+                                }
                             }
                         }
                         _syncState.value = SyncState.Synced()
@@ -354,9 +358,9 @@ class FirebaseSyncManager private constructor() {
                         for (change in snapshot.documentChanges) {
                             if (change.type == DocumentChange.Type.REMOVED) {
                                 healthDao.deleteHealthEntryById(change.document.id)
+                                continue
                             }
-                        }
-                        for (doc in snapshot.documents) {
+                            val doc = change.document
                             val d = doc.data ?: continue
                             val biomarkersJson = when (val b = d["biomarkers"]) {
                                 is List<*> -> gson.toJson(b)

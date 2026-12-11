@@ -406,12 +406,12 @@ body {
 }
 
 .synthesizer-orb-wrapper:hover .glowing-3d-orb {
-  transform: scale(1.08) rotate(4deg);
+  transform: scale(1.05);
 }
 
 @keyframes float-orb {
-  0% { transform: translateY(0px) rotate(0deg); }
-  100% { transform: translateY(-6px) rotate(6deg); }
+  0% { transform: translateY(0px) scale(0.985); }
+  100% { transform: translateY(-5px) scale(1.02); }
 }
 
 @keyframes pulse-halo {
