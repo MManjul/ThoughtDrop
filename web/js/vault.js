@@ -224,9 +224,12 @@ function renderCardTile(item, isUnlocked) {
 
       <div class="vault-card-footer">
         <span class="vault-holder">${isUnlocked && secret?.cardHolder ? esc(secret.cardHolder) : '••••••••••'}</span>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="vault-copy-pill" data-copy-field="cardNumber" data-item-id="${esc(item.id)}">📋 Number</button>
+          <button type="button" class="vault-copy-pill" data-copy-field="expiry" data-item-id="${esc(item.id)}">📋 Exp</button>
           <button type="button" class="vault-copy-pill" data-copy-field="cvv" data-item-id="${esc(item.id)}">📋 CVV</button>
+          <button type="button" class="vault-copy-pill" data-copy-field="cardPin" data-item-id="${esc(item.id)}">📋 PIN</button>
+          <button type="button" class="vault-copy-pill" data-copy-all="${esc(item.id)}" style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.45);">📋 Copy All</button>
         </div>
       </div>
     </div>
@@ -255,9 +258,11 @@ function renderPasswordTile(item, isUnlocked) {
       </div>
       <div class="vault-card-footer">
         <span class="vault-holder">${esc(secret?.url || '')}</span>
-        <div style="display:flex; gap:6px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="vault-copy-pill" data-copy-field="username" data-item-id="${esc(item.id)}">📋 User</button>
           <button type="button" class="vault-copy-pill" data-copy-field="password" data-item-id="${esc(item.id)}">📋 Pass</button>
+          <button type="button" class="vault-copy-pill" data-copy-field="url" data-item-id="${esc(item.id)}">📋 URL</button>
+          <button type="button" class="vault-copy-pill" data-copy-all="${esc(item.id)}" style="background:rgba(16,185,129,0.22); border-color:rgba(16,185,129,0.45);">📋 Copy All</button>
         </div>
       </div>
     </div>
@@ -412,6 +417,35 @@ function bindVaultEvents() {
         if (secret && secret[field]) {
           copySecret(secret[field], btn);
         }
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-copy-all]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.copyAll;
+      requireUnlocked(() => {
+        const item = allVaultItems.find(v => String(v.id) === String(id));
+        const secret = decryptedCache.get(String(id));
+        if (!item || !secret) return;
+        const lines = item.itemType === 'card'
+          ? [
+              `${item.label} (${item.subtitle || 'Card'})`,
+              secret.cardNumber ? `Card: ${formatCardNumber(secret.cardNumber)}` : '',
+              secret.expiry ? `Expiry: ${secret.expiry}` : '',
+              secret.cvv ? `CVV: ${secret.cvv}` : '',
+              secret.cardPin ? `PIN: ${secret.cardPin}` : '',
+              secret.cardHolder ? `Holder: ${secret.cardHolder}` : '',
+              secret.notes ? `Notes: ${secret.notes}` : ''
+            ]
+          : [
+              item.label,
+              secret.username ? `User: ${secret.username}` : '',
+              secret.password ? `Password: ${secret.password}` : '',
+              secret.url ? `URL: ${secret.url}` : '',
+              secret.notes ? `Notes: ${secret.notes}` : ''
+            ];
+        copySecret(lines.filter(Boolean).join('\n'), btn, 'All Copied');
       });
     });
   });
