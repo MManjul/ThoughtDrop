@@ -99,6 +99,9 @@ dependencies {
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.google.android.libraries.identity.googleid)
 
+    // 100% On-Device Card OCR (never sends card images to cloud/AI)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+
     testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.ui.tooling)
 }

@@ -13,10 +13,12 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.thoughtdrop.app.data.local.HealthEntryDao
 import com.thoughtdrop.app.data.local.NoteDao
+import com.thoughtdrop.app.data.local.VaultItemDao
 import com.thoughtdrop.app.data.model.BiomarkerItem
 import com.thoughtdrop.app.data.model.HealthEntryEntity
 import com.thoughtdrop.app.data.model.MedicineItem
 import com.thoughtdrop.app.data.model.NoteEntity
+import com.thoughtdrop.app.data.model.VaultItemEntity
 import com.thoughtdrop.app.data.repository.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +63,8 @@ class FirebaseSyncManager private constructor() {
     private var deletedNotesListener: ListenerRegistration? = null
     private var settingsListener: ListenerRegistration? = null
     private var healthListener: ListenerRegistration? = null
+    private var vaultListener: ListenerRegistration? = null
+    private var vaultMetaListener: ListenerRegistration? = null
     private val gson = Gson()
 
     init {
@@ -93,7 +97,8 @@ class FirebaseSyncManager private constructor() {
         noteDao: NoteDao,
         settingsRepo: SettingsRepository,
         scope: CoroutineScope,
-        healthDao: HealthEntryDao? = null
+        healthDao: HealthEntryDao? = null,
+        vaultDao: VaultItemDao? = null
     ) {
         val user = auth.currentUser ?: return
         stopSync()
@@ -406,6 +411,51 @@ class FirebaseSyncManager private constructor() {
                 }
             }
         }
+
+        // 5. Real-time Vault Items & Meta Listeners
+        if (vaultDao != null) {
+            val vaultRef = firestore.collection("users").document(user.uid).collection("vault_items")
+            vaultListener = vaultRef.addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        for (change in snapshot.documentChanges) {
+                            if (change.type == DocumentChange.Type.REMOVED) {
+                                vaultDao.deleteVaultItemById(change.document.id)
+                                continue
+                            }
+                            val doc = change.document
+                            val d = doc.data ?: continue
+                            val item = VaultItemEntity(
+                                id = doc.id,
+                                itemType = (d["itemType"] as? String) ?: "card",
+                                label = (d["label"] as? String) ?: "",
+                                subtitle = (d["subtitle"] as? String) ?: "",
+                                last4 = (d["last4"] as? String) ?: "",
+                                accentColor = (d["accentColor"] as? String) ?: "emerald",
+                                encryptedData = (d["encryptedData"] as? String) ?: "",
+                                createdAt = (d["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis(),
+                                updatedAt = (d["updatedAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
+                            )
+                            vaultDao.upsertVaultItem(item)
+                        }
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error processing cloud vault items", e)
+                    }
+                }
+            }
+
+            val metaRef = firestore.collection("users").document(user.uid).collection("settings").document("vault_meta")
+            vaultMetaListener = metaRef.addSnapshotListener { docSnap, _ ->
+                if (docSnap != null && docSnap.exists()) {
+                    val salt = docSnap.getString("saltBase64")
+                    val verifier = docSnap.getString("pinVerifier")
+                    if (!salt.isNullOrBlank() && !verifier.isNullOrBlank()) {
+                        settingsRepo.saveVaultMeta(salt, verifier)
+                    }
+                }
+            }
+        }
     }
 
     fun stopSync() {
@@ -417,6 +467,10 @@ class FirebaseSyncManager private constructor() {
         settingsListener = null
         healthListener?.remove()
         healthListener = null
+        vaultListener?.remove()
+        vaultListener = null
+        vaultMetaListener?.remove()
+        vaultMetaListener = null
     }
 
     suspend fun pushNoteToCloud(note: NoteEntity) {
@@ -605,6 +659,55 @@ class FirebaseSyncManager private constructor() {
                 .delete().await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete health entry from cloud", e)
+        }
+    }
+
+    suspend fun pushVaultMetaToCloud(saltBase64: String, pinVerifier: String) {
+        val user = auth.currentUser ?: return
+        try {
+            val data = hashMapOf<String, Any>(
+                "saltBase64" to saltBase64,
+                "pinVerifier" to pinVerifier,
+                "updatedAt" to System.currentTimeMillis()
+            )
+            firestore.collection("users").document(user.uid)
+                .collection("settings").document("vault_meta")
+                .set(data, SetOptions.merge()).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to push vault meta to cloud", e)
+        }
+    }
+
+    suspend fun pushVaultItemToCloud(item: VaultItemEntity) {
+        val user = auth.currentUser ?: return
+        try {
+            val data = hashMapOf<String, Any>(
+                "id" to item.id,
+                "itemType" to item.itemType,
+                "label" to item.label,
+                "subtitle" to item.subtitle,
+                "last4" to item.last4,
+                "accentColor" to item.accentColor,
+                "encryptedData" to item.encryptedData,
+                "createdAt" to item.createdAt,
+                "updatedAt" to item.updatedAt
+            )
+            firestore.collection("users").document(user.uid)
+                .collection("vault_items").document(item.id)
+                .set(data, SetOptions.merge()).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to push vault item to cloud", e)
+        }
+    }
+
+    suspend fun deleteVaultItemFromCloud(itemId: String) {
+        val user = auth.currentUser ?: return
+        try {
+            firestore.collection("users").document(user.uid)
+                .collection("vault_items").document(itemId)
+                .delete().await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete vault item from cloud", e)
         }
     }
 }

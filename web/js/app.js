@@ -9,9 +9,10 @@ import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKey
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
 import { initHealthModule } from './health.js';
+import { initVaultModule } from './vault.js';
 
 let allNotes = [];
-let activeSection = 'notes'; // 'notes' | 'dates' | 'health'
+let activeSection = 'notes'; // 'notes' | 'dates' | 'health' | 'vault'
 let activeSmartFilter = 'all'; // 'all', 'voice', 'tasks', 'pinned'
 let selectedCategory = 'all';
 let searchQuery = '';
@@ -34,6 +35,7 @@ function initApp() {
   setupCameraUpload();
   initAuth();
   initHealthModule();
+  initVaultModule();
 
   onUserChanged((user) => {
     updateAuthUI(user);
@@ -630,7 +632,7 @@ async function maybeRunOneTimeSmartReorg(notes) {
 }
 
 export function switchTopSection(section) {
-  activeSection = (section === 'dates' || section === 'health') ? section : 'notes';
+  activeSection = (section === 'dates' || section === 'health' || section === 'vault') ? section : 'notes';
   document.querySelectorAll('.section-tab-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.section === activeSection);
   });
@@ -679,15 +681,24 @@ function renderNotesGrid() {
   }
 
   const healthSection = document.getElementById('health-section');
+  const vaultSection = document.getElementById('vault-section');
 
-  if (activeSection === 'health') {
+  if (activeSection === 'vault') {
     if (notesContainer) notesContainer.style.display = 'none';
     if (datesSection) datesSection.style.display = 'none';
+    if (healthSection) healthSection.style.display = 'none';
+    if (vaultSection) vaultSection.style.display = 'block';
+    return;
+  } else if (activeSection === 'health') {
+    if (notesContainer) notesContainer.style.display = 'none';
+    if (datesSection) datesSection.style.display = 'none';
+    if (vaultSection) vaultSection.style.display = 'none';
     if (healthSection) healthSection.style.display = 'block';
     return;
   } else if (activeSection === 'dates') {
     if (notesContainer) notesContainer.style.display = 'none';
     if (healthSection) healthSection.style.display = 'none';
+    if (vaultSection) vaultSection.style.display = 'none';
     if (datesSection) datesSection.style.display = 'flex';
     renderImportantDatesSection();
     return;
@@ -695,6 +706,7 @@ function renderNotesGrid() {
     if (notesContainer) notesContainer.style.display = 'block';
     if (datesSection) datesSection.style.display = 'none';
     if (healthSection) healthSection.style.display = 'none';
+    if (vaultSection) vaultSection.style.display = 'none';
   }
 
   // Filter regular notes only

@@ -28,10 +28,16 @@ let db = null;
 let unsubscribeFirestore = null;
 let unsubscribeSettings = null;
 let unsubscribeHealth = null;
+let unsubscribeVault = null;
+let unsubscribeVaultMeta = null;
 const notesListeners = [];
 const healthListeners = [];
+const vaultListeners = [];
+const vaultMetaListeners = [];
 let cachedNotes = [];
 let cachedHealthEntries = [];
+let cachedVaultItems = [];
+let cachedVaultMeta = null;
 
 export async function initDb(user) {
   if (unsubscribeFirestore) {
@@ -45,6 +51,14 @@ export async function initDb(user) {
   if (unsubscribeHealth) {
     unsubscribeHealth();
     unsubscribeHealth = null;
+  }
+  if (unsubscribeVault) {
+    unsubscribeVault();
+    unsubscribeVault = null;
+  }
+  if (unsubscribeVaultMeta) {
+    unsubscribeVaultMeta();
+    unsubscribeVaultMeta = null;
   }
 
   const activeUser = user || getCurrentUser();
@@ -69,6 +83,8 @@ export async function initDb(user) {
   // Immediately render local cache so UI never stalls waiting for cloud handshake
   loadLocalNotes();
   loadLocalHealth();
+  loadLocalVault();
+  loadLocalVaultMeta();
 
   if (fbConfigStr && activeUser && activeUser.isCloud) {
     try {
@@ -217,6 +233,30 @@ export async function initDb(user) {
         loadLocalHealth();
       });
 
+      // 4. Real-time Vault Items & Meta Listeners
+      const vaultRef = collection(db, 'users', activeUser.uid, 'vault_items');
+      unsubscribeVault = onSnapshot(vaultRef, (snapshot) => {
+        cachedVaultItems = snapshot.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+        })).filter(v => !v.isDeleted);
+        cachedVaultItems.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+        saveLocalVault();
+        notifyVaultChanged();
+      }, (err) => {
+        console.warn("Firestore vault listener notice:", err);
+        loadLocalVault();
+      });
+
+      const vaultMetaRef = doc(db, 'users', activeUser.uid, 'settings', 'vault_meta');
+      unsubscribeVaultMeta = onSnapshot(vaultMetaRef, (docSnap) => {
+        if (docSnap.exists()) {
+          cachedVaultMeta = docSnap.data();
+          saveLocalVaultMeta();
+          notifyVaultMetaChanged();
+        }
+      }, () => {});
+
       return;
     } catch (e) {
       console.warn("Firestore init failed:", e);
@@ -226,6 +266,8 @@ export async function initDb(user) {
   // Load from local storage
   loadLocalNotes();
   loadLocalHealth();
+  loadLocalVault();
+  loadLocalVaultMeta();
 }
 
 function loadLocalNotes() {
@@ -511,4 +553,128 @@ export function isHealthProUnlocked() {
 
 export function setHealthProUnlocked(unlocked) {
   localStorage.setItem('thoughtdrop_health_pro_unlocked', String(Boolean(unlocked)));
+}
+
+// ==========================================
+// ENCRYPTED VAULT (CARDS & PASSWORDS)
+// ==========================================
+function loadLocalVault() {
+  try {
+    const str = localStorage.getItem('thoughtdrop_local_vault');
+    cachedVaultItems = str ? JSON.parse(str) : [];
+  } catch (_) {
+    cachedVaultItems = [];
+  }
+  notifyVaultChanged();
+}
+
+function saveLocalVault() {
+  try {
+    localStorage.setItem('thoughtdrop_local_vault', JSON.stringify(cachedVaultItems));
+  } catch (_) {}
+}
+
+function loadLocalVaultMeta() {
+  try {
+    const str = localStorage.getItem('thoughtdrop_vault_meta');
+    cachedVaultMeta = str ? JSON.parse(str) : null;
+  } catch (_) {
+    cachedVaultMeta = null;
+  }
+  notifyVaultMetaChanged();
+}
+
+function saveLocalVaultMeta() {
+  try {
+    if (cachedVaultMeta) {
+      localStorage.setItem('thoughtdrop_vault_meta', JSON.stringify(cachedVaultMeta));
+    }
+  } catch (_) {}
+}
+
+export function onVaultItemsChanged(callback) {
+  vaultListeners.push(callback);
+  callback(cachedVaultItems);
+}
+
+function notifyVaultChanged() {
+  vaultListeners.forEach(cb => cb(cachedVaultItems));
+}
+
+export function onVaultMetaChanged(callback) {
+  vaultMetaListeners.push(callback);
+  callback(cachedVaultMeta);
+}
+
+function notifyVaultMetaChanged() {
+  vaultMetaListeners.forEach(cb => cb(cachedVaultMeta));
+}
+
+export function getVaultMeta() {
+  return cachedVaultMeta;
+}
+
+export async function saveVaultMeta(meta, user) {
+  const activeUser = user || getCurrentUser();
+  cachedVaultMeta = { ...meta, updatedAt: Date.now() };
+  saveLocalVaultMeta();
+  notifyVaultMetaChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'settings', 'vault_meta');
+      await setDoc(ref, sanitizeForFirestore(cachedVaultMeta), { merge: true });
+    } catch (err) {
+      console.error("Failed to sync vault meta to Firestore:", err);
+    }
+  }
+  return cachedVaultMeta;
+}
+
+export async function saveVaultItem(item, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(item.id || Date.now());
+  const payload = {
+    ...item,
+    id: idStr,
+    createdAt: item.createdAt || Date.now(),
+    updatedAt: Date.now()
+  };
+
+  const idx = cachedVaultItems.findIndex(v => String(v.id) === idStr);
+  if (idx >= 0) {
+    cachedVaultItems[idx] = payload;
+  } else {
+    cachedVaultItems.unshift(payload);
+  }
+  cachedVaultItems.sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+  saveLocalVault();
+  notifyVaultChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'vault_items', idStr);
+      await setDoc(ref, sanitizeForFirestore(payload), { merge: true });
+    } catch (err) {
+      console.error("Failed to sync vault item to Firestore:", err);
+    }
+  }
+  return payload;
+}
+
+export async function deleteVaultItem(itemId, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(itemId);
+  cachedVaultItems = cachedVaultItems.filter(v => String(v.id) !== idStr);
+  saveLocalVault();
+  notifyVaultChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'vault_items', idStr);
+      await deleteDoc(ref);
+    } catch (err) {
+      console.error("Failed to delete vault item from Firestore:", err);
+    }
+  }
 }

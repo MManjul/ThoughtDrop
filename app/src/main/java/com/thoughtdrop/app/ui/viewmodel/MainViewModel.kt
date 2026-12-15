@@ -19,9 +19,13 @@ import com.thoughtdrop.app.audio.PlaybackState
 import com.thoughtdrop.app.audio.RecordingState
 import com.thoughtdrop.app.audio.VoiceRecorder
 import com.thoughtdrop.app.data.ai.GeminiAudioClient
+import com.thoughtdrop.app.data.crypto.VaultCrypto
 import com.thoughtdrop.app.data.model.AudioRecord
 import com.thoughtdrop.app.data.model.HealthEntryEntity
 import com.thoughtdrop.app.data.model.NoteEntity
+import com.thoughtdrop.app.data.model.VaultCardSecret
+import com.thoughtdrop.app.data.model.VaultItemEntity
+import com.thoughtdrop.app.data.model.VaultPasswordSecret
 import com.thoughtdrop.app.data.repository.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -51,6 +55,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ThoughtDropApp
     private val noteDao = app.database.noteDao()
     private val healthDao = app.database.healthEntryDao()
+    private val vaultDao = app.database.vaultItemDao()
     val settingsRepo = app.settingsRepository
 
     val voiceRecorder = VoiceRecorder(application)
@@ -70,7 +75,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             syncManager.currentUser.collect { user ->
                 if (user != null) {
-                    syncManager.startSync(noteDao, settingsRepo, viewModelScope, healthDao)
+                    syncManager.startSync(noteDao, settingsRepo, viewModelScope, healthDao, vaultDao)
                 } else {
                     syncManager.stopSync()
                 }
@@ -919,6 +924,182 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearHealthReport() {
         _healthReport.value = null
+    }
+
+    // ==========================================
+    // ENCRYPTED VAULT (CARDS & PASSWORDS)
+    // ==========================================
+    val vaultItems: StateFlow<List<VaultItemEntity>> = vaultDao.getAllVaultItems()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var activeVaultKey: javax.crypto.SecretKey? = null
+    private var vaultAutoLockJob: kotlinx.coroutines.Job? = null
+
+    private val _isVaultUnlocked = MutableStateFlow(false)
+    val isVaultUnlocked: StateFlow<Boolean> = _isVaultUnlocked.asStateFlow()
+
+    private val _vaultSecondsLeft = MutableStateFlow(0)
+    val vaultSecondsLeft: StateFlow<Int> = _vaultSecondsLeft.asStateFlow()
+
+    private val _vaultPinError = MutableStateFlow<String?>(null)
+    val vaultPinError: StateFlow<String?> = _vaultPinError.asStateFlow()
+
+    private val _decryptedCards = MutableStateFlow<Map<String, VaultCardSecret>>(emptyMap())
+    val decryptedCards: StateFlow<Map<String, VaultCardSecret>> = _decryptedCards.asStateFlow()
+
+    private val _decryptedPasswords = MutableStateFlow<Map<String, VaultPasswordSecret>>(emptyMap())
+    val decryptedPasswords: StateFlow<Map<String, VaultPasswordSecret>> = _decryptedPasswords.asStateFlow()
+
+    fun isVaultPinConfigured(): Boolean {
+        return !settingsRepo.getVaultSalt().isNullOrBlank() && !settingsRepo.getVaultPinVerifier().isNullOrBlank()
+    }
+
+    fun clearVaultPinError() {
+        _vaultPinError.value = null
+    }
+
+    fun setupVaultPin(pin: String, confirmPin: String, onUnlocked: () -> Unit = {}) {
+        if (!pin.matches(Regex("^\\d{4,6}$"))) {
+            _vaultPinError.value = "Enter a 4 to 6 digit numeric PIN."
+            return
+        }
+        if (pin != confirmPin) {
+            _vaultPinError.value = "PINs do not match."
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val salt = VaultCrypto.generateSaltBase64()
+            val key = VaultCrypto.deriveVaultKey(pin, salt)
+            val verifier = VaultCrypto.createPinVerifier(key)
+            settingsRepo.saveVaultMeta(salt, verifier)
+            syncManager.pushVaultMetaToCloud(salt, verifier)
+            activateVaultSession(key)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                onUnlocked()
+            }
+        }
+    }
+
+    fun unlockVaultWithPin(pin: String, onUnlocked: () -> Unit = {}) {
+        val salt = settingsRepo.getVaultSalt()
+        val verifier = settingsRepo.getVaultPinVerifier()
+        if (salt.isNullOrBlank() || verifier.isNullOrBlank()) {
+            _vaultPinError.value = "Vault PIN not set yet."
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val key = VaultCrypto.verifyPinWithVerifier(pin, salt, verifier)
+                activateVaultSession(key)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    onUnlocked()
+                }
+            } catch (_: Exception) {
+                _vaultPinError.value = "Incorrect Vault PIN."
+            }
+        }
+    }
+
+    private fun activateVaultSession(key: javax.crypto.SecretKey) {
+        activeVaultKey = key
+        _vaultPinError.value = null
+        val cardMap = mutableMapOf<String, VaultCardSecret>()
+        val passMap = mutableMapOf<String, VaultPasswordSecret>()
+        for (item in vaultItems.value) {
+            if (item.encryptedData.isBlank()) continue
+            try {
+                val json = VaultCrypto.decryptVaultText(item.encryptedData, key)
+                if (item.itemType == "card") {
+                    cardMap[item.id] = Gson().fromJson(json, VaultCardSecret::class.java)
+                } else {
+                    passMap[item.id] = Gson().fromJson(json, VaultPasswordSecret::class.java)
+                }
+            } catch (_: Exception) {}
+        }
+        _decryptedCards.value = cardMap
+        _decryptedPasswords.value = passMap
+        _isVaultUnlocked.value = true
+
+        vaultAutoLockJob?.cancel()
+        vaultAutoLockJob = viewModelScope.launch {
+            for (s in 60 downTo 1) {
+                _vaultSecondsLeft.value = s
+                kotlinx.coroutines.delay(1000)
+            }
+            lockVaultNow()
+        }
+    }
+
+    fun lockVaultNow() {
+        vaultAutoLockJob?.cancel()
+        vaultAutoLockJob = null
+        activeVaultKey = null
+        _isVaultUnlocked.value = false
+        _vaultSecondsLeft.value = 0
+        _decryptedCards.value = emptyMap()
+        _decryptedPasswords.value = emptyMap()
+    }
+
+    fun saveEncryptedCard(
+        label: String,
+        network: String,
+        accentColor: String,
+        secret: VaultCardSecret
+    ) {
+        val key = activeVaultKey ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val cleanDigits = secret.cardNumber.replace(Regex("\\s+"), "")
+            val enc = VaultCrypto.encryptVaultText(Gson().toJson(secret.copy(cardNumber = cleanDigits)), key)
+            val now = System.currentTimeMillis()
+            val item = VaultItemEntity(
+                id = now.toString(),
+                itemType = "card",
+                label = label.trim(),
+                subtitle = network,
+                last4 = cleanDigits.takeLast(4),
+                accentColor = accentColor,
+                encryptedData = enc,
+                createdAt = now,
+                updatedAt = now
+            )
+            vaultDao.upsertVaultItem(item)
+            _decryptedCards.value = _decryptedCards.value + (item.id to secret.copy(cardNumber = cleanDigits))
+            syncManager.pushVaultItemToCloud(item)
+        }
+    }
+
+    fun saveEncryptedPassword(
+        label: String,
+        secret: VaultPasswordSecret
+    ) {
+        val key = activeVaultKey ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val enc = VaultCrypto.encryptVaultText(Gson().toJson(secret), key)
+            val now = System.currentTimeMillis()
+            val item = VaultItemEntity(
+                id = now.toString(),
+                itemType = "password",
+                label = label.trim(),
+                subtitle = secret.username.trim(),
+                last4 = "",
+                accentColor = "obsidian",
+                encryptedData = enc,
+                createdAt = now,
+                updatedAt = now
+            )
+            vaultDao.upsertVaultItem(item)
+            _decryptedPasswords.value = _decryptedPasswords.value + (item.id to secret)
+            syncManager.pushVaultItemToCloud(item)
+        }
+    }
+
+    fun deleteVaultItem(id: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            vaultDao.deleteVaultItemById(id)
+            _decryptedCards.value = _decryptedCards.value - id
+            _decryptedPasswords.value = _decryptedPasswords.value - id
+            syncManager.deleteVaultItemFromCloud(id)
+        }
     }
 
     override fun onCleared() {

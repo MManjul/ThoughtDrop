@@ -55,6 +55,10 @@
         <span>🩺 Health</span>
         <span class="section-tab-count" id="tab-count-health">(0)</span>
       </button>
+      <button class="section-tab-btn" data-section="vault" id="tab-vault-btn">
+        <span>🔐 Vault</span>
+        <span class="section-tab-count" id="tab-count-vault">(0)</span>
+      </button>
     </div>
 
     <!-- 2. Search Capsule (Exact match: compact rounded bar) -->
@@ -156,6 +160,11 @@
     <!-- SECTION 3: HEALTH VITALS & MEDICAL HISTORY -->
     <section id="health-section" class="health-section" style="display: none;">
       <div id="health-dashboard-root"></div>
+    </section>
+
+    <!-- SECTION 4: ENCRYPTED VAULT (CARDS & PASSWORDS) -->
+    <section id="vault-section" class="health-section" style="display: none;">
+      <div id="vault-dashboard-root"></div>
     </section>
   </div>
 

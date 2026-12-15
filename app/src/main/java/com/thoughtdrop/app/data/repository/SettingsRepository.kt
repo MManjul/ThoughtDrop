@@ -433,6 +433,17 @@ class SettingsRepository(context: Context) {
         return prefs.getString(KEY_OUTPUT_LANGUAGE_MODE, "same") ?: "same"
     }
 
+    fun getVaultSalt(): String? = prefs.getString(KEY_VAULT_SALT, null)
+
+    fun getVaultPinVerifier(): String? = prefs.getString(KEY_VAULT_PIN_VERIFIER, null)
+
+    fun saveVaultMeta(saltBase64: String, pinVerifier: String) {
+        prefs.edit()
+            .putString(KEY_VAULT_SALT, saltBase64)
+            .putString(KEY_VAULT_PIN_VERIFIER, pinVerifier)
+            .apply()
+    }
+
     fun setOutputLanguageMode(mode: String) {
         prefs.edit().putString(KEY_OUTPUT_LANGUAGE_MODE, mode).apply()
     }
@@ -461,6 +472,8 @@ class SettingsRepository(context: Context) {
         private const val KEY_HEALTH_PRO_UNLOCKED = "health_pro_unlocked"
         private const val KEY_PREFERRED_LANGUAGE = "preferred_language"
         private const val KEY_OUTPUT_LANGUAGE_MODE = "output_language_mode"
+        private const val KEY_VAULT_SALT = "vault_salt_base64"
+        private const val KEY_VAULT_PIN_VERIFIER = "vault_pin_verifier"
 
         val INDIAN_LANGUAGES = listOf(
             "auto" to "Auto-Detect (Indian & English)",

@@ -91,6 +91,12 @@ fun HomeScreen(
     val healthAnalyzing by viewModel.healthAnalyzing.collectAsState()
     val healthDrafts by viewModel.healthDrafts.collectAsState()
     val healthError by viewModel.healthError.collectAsState()
+    val vaultItems by viewModel.vaultItems.collectAsState()
+    val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
+    val vaultSecondsLeft by viewModel.vaultSecondsLeft.collectAsState()
+    val vaultPinError by viewModel.vaultPinError.collectAsState()
+    val decryptedCards by viewModel.decryptedCards.collectAsState()
+    val decryptedPasswords by viewModel.decryptedPasswords.collectAsState()
     val isDeviceLockEnabled by viewModel.isDeviceLockEnabled.collectAsState()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
     val categories by viewModel.categories.collectAsState()
@@ -503,7 +509,7 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = "📝 Notes (${regularNotes.size})",
-                                    fontSize = 12.5.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 0) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
@@ -519,7 +525,7 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = "📅 Dates ($datesCount)",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 1) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
@@ -535,9 +541,25 @@ fun HomeScreen(
                             ) {
                                 Text(
                                     text = "🩺 Health (${healthEntries.size})",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 2) Color.Black else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(vertical = 9.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (activeSection == 3) accentAmber else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activeSection = 3 }
+                            ) {
+                                Text(
+                                    text = "🔐 Vault (${vaultItems.size})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeSection == 3) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.padding(vertical = 9.dp)
                                 )
@@ -547,7 +569,7 @@ fun HomeScreen(
                 }
 
                 // 2. Search Capsule (Exact match: compact rounded bar)
-                if (activeSection != 2) {
+                if (activeSection < 2) {
                 item(key = "search_capsule") {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -963,6 +985,17 @@ fun HomeScreen(
                         isAnalyzing = healthAnalyzing,
                         drafts = healthDrafts,
                         errorMsg = healthError,
+                        accentAmber = accentAmber
+                    )
+                } else if (activeSection == 3) {
+                    vaultDashboardSection(
+                        viewModel = viewModel,
+                        itemsList = vaultItems,
+                        isUnlocked = isVaultUnlocked,
+                        secondsLeft = vaultSecondsLeft,
+                        pinError = vaultPinError,
+                        decryptedCards = decryptedCards,
+                        decryptedPasswords = decryptedPasswords,
                         accentAmber = accentAmber
                     )
                 }
