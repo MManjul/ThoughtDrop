@@ -1,13 +1,16 @@
 package com.thoughtdrop.app.ui.screens
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.thoughtdrop.app.ui.util.CardOcrUtils
 import java.io.File
@@ -653,6 +656,25 @@ private fun AddVaultItemDialog(
         }
     }
 
+    val launchCameraScan = {
+        try {
+            val dir = File(context.cacheDir, "note_images").apply { mkdirs() }
+            val f = File(dir, "card_scan_${System.currentTimeMillis()}.jpg")
+            tempCameraFile = f
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+            cameraScanner.launch(uri)
+        } catch (e: Exception) {
+            Toast.makeText(context, "Camera error: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) launchCameraScan()
+        else Toast.makeText(context, "Camera permission is required to scan a card", Toast.LENGTH_SHORT).show()
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF0F1815),
@@ -672,10 +694,11 @@ private fun AddVaultItemDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(
                             onClick = {
-                                val f = File(context.cacheDir, "card_scan_${System.currentTimeMillis()}.jpg")
-                                tempCameraFile = f
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
-                                cameraScanner.launch(uri)
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                    launchCameraScan()
+                                } else {
+                                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                                }
                             },
                             enabled = !isScanning,
                             modifier = Modifier.weight(1f)
