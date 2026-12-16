@@ -58,6 +58,11 @@ Thumbs.db
 # Audio / media test files
 *.m4a
 *.wav
+*.pdf
+.env
+.env.*
+*.pem
+*.p12
 *.mp3
 phone_*.png
 screen_*.png
