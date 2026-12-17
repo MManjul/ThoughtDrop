@@ -91,6 +91,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isAppUnlocked = MutableStateFlow(!settingsRepo.isDeviceLockEnabled())
     val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
 
+    @Volatile
+    var suppressNextBackgroundLock: Boolean = false
+
     fun unlockApp() {
         _isAppUnlocked.value = true
     }

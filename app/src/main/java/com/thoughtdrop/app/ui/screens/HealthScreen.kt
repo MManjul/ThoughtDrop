@@ -373,7 +373,10 @@ fun LazyListScope.healthDashboardSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { docPicker.launch(arrayOf("application/pdf", "image/*", "*/*")) },
+                            onClick = {
+                                viewModel.suppressNextBackgroundLock = true
+                                docPicker.launch(arrayOf("application/pdf", "image/*", "*/*"))
+                            },
                             border = BorderStroke(1.dp, Color(0x5538BDF8)),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFBAE6FD)),
                             modifier = Modifier.weight(1f)

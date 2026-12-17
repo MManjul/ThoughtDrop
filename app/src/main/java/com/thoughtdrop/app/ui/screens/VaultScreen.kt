@@ -258,6 +258,7 @@ fun LazyListScope.vaultDashboardSection(
         if (showAddDialog) {
             AddVaultItemDialog(
                 itemType = addType,
+                onBeforeExternalPicker = { viewModel.suppressNextBackgroundLock = true },
                 onSaveCard = { label, net, theme, secret ->
                     viewModel.saveEncryptedCard(label, net, theme, secret)
                     showAddDialog = false
@@ -581,6 +582,7 @@ private fun VaultPinDialog(
 @Composable
 private fun AddVaultItemDialog(
     itemType: String,
+    onBeforeExternalPicker: () -> Unit = {},
     onSaveCard: (String, String, String, VaultCardSecret) -> Unit,
     onSavePassword: (String, VaultPasswordSecret) -> Unit,
     onDismiss: () -> Unit
@@ -662,6 +664,7 @@ private fun AddVaultItemDialog(
             val f = File(dir, "card_scan_${System.currentTimeMillis()}.jpg")
             tempCameraFile = f
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+            onBeforeExternalPicker()
             cameraScanner.launch(uri)
         } catch (e: Exception) {
             Toast.makeText(context, "Camera error: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -706,7 +709,10 @@ private fun AddVaultItemDialog(
                             Text(if (isScanning) "Scanning…" else "📷 Scan Camera", fontSize = 11.sp)
                         }
                         OutlinedButton(
-                            onClick = { galleryScanner.launch("image/*") },
+                            onClick = {
+                                onBeforeExternalPicker()
+                                galleryScanner.launch("image/*")
+                            },
                             enabled = !isScanning,
                             modifier = Modifier.weight(1f)
                         ) {

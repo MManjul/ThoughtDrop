@@ -82,7 +82,9 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         if (wasInBackground) {
             wasInBackground = false
-            if (viewModel.settingsRepo.isDeviceLockEnabled()) {
+            if (viewModel.suppressNextBackgroundLock) {
+                viewModel.suppressNextBackgroundLock = false
+            } else if (viewModel.settingsRepo.isDeviceLockEnabled()) {
                 viewModel.lockApp()
                 triggerBiometricUnlock()
             }
