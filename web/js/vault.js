@@ -27,6 +27,8 @@ let allVaultItems = [];
 let vaultMeta = null;
 let unlockedKey = null;
 let decryptedCache = new Map(); // id -> parsed secret object
+let revealedItemId = null; // Per-item tap-to-reveal (only 1 item visible at a time)
+let revealHideTimerId = null;
 let unlockTimerId = null;
 let unlockCountdownInterval = null;
 let unlockExpiresAt = 0;
@@ -49,12 +51,32 @@ function esc(str) {
 
 function lockVaultNow() {
   unlockedKey = null;
+  revealedItemId = null;
+  if (revealHideTimerId) clearTimeout(revealHideTimerId);
+  revealHideTimerId = null;
   decryptedCache.clear();
   unlockExpiresAt = 0;
   if (unlockTimerId) clearTimeout(unlockTimerId);
   if (unlockCountdownInterval) clearInterval(unlockCountdownInterval);
   unlockTimerId = null;
   unlockCountdownInterval = null;
+  renderVaultDashboard();
+}
+
+function toggleRevealItem(id) {
+  if (revealedItemId === String(id)) {
+    revealedItemId = null;
+    if (revealHideTimerId) clearTimeout(revealHideTimerId);
+    revealHideTimerId = null;
+  } else {
+    revealedItemId = String(id);
+    if (revealHideTimerId) clearTimeout(revealHideTimerId);
+    // Auto-hide individually revealed item after 25 seconds for shoulder-surfing safety
+    revealHideTimerId = setTimeout(() => {
+      revealedItemId = null;
+      renderVaultDashboard();
+    }, 25000);
+  }
   renderVaultDashboard();
 }
 
@@ -185,7 +207,8 @@ function renderVaultDashboard() {
 }
 
 function renderCardTile(item, isUnlocked) {
-  const secret = isUnlocked ? decryptedCache.get(String(item.id)) : null;
+  const isRevealed = isUnlocked && revealedItemId === String(item.id);
+  const secret = isRevealed ? decryptedCache.get(String(item.id)) : null;
   const themeClass = `vault-card-theme-${esc(item.accentColor || 'emerald')}`;
   const maskedNumber = `••••  ••••  ••••  ${esc(item.last4 || '••••')}`;
   const fullNumber = secret?.cardNumber ? formatCardNumber(secret.cardNumber) : maskedNumber;
@@ -198,32 +221,32 @@ function renderCardTile(item, isUnlocked) {
           <div class="vault-card-network">${esc(item.subtitle || 'Card')}</div>
         </div>
         <div class="vault-card-actions">
-          <button type="button" class="vault-icon-btn" data-vault-reveal="${esc(item.id)}" title="${isUnlocked ? 'Lock' : 'Unlock to reveal'}">
-            ${isUnlocked ? '🔓' : '👁'}
+          <button type="button" class="vault-icon-btn" data-vault-reveal="${esc(item.id)}" title="${isRevealed ? 'Hide details' : 'Tap to reveal'}">
+            ${isRevealed ? '🙈' : '👁'}
           </button>
           <button type="button" class="vault-icon-btn" data-vault-delete="${esc(item.id)}" title="Delete">🗑</button>
         </div>
       </div>
 
-      <div class="vault-card-number">${isUnlocked && secret ? esc(fullNumber) : maskedNumber}</div>
+      <div class="vault-card-number">${isRevealed && secret ? esc(fullNumber) : maskedNumber}</div>
 
       <div class="vault-card-meta-row">
         <div>
           <span class="vault-meta-lbl">EXPIRY</span>
-          <span class="vault-meta-val">${isUnlocked && secret?.expiry ? esc(secret.expiry) : '••/••'}</span>
+          <span class="vault-meta-val">${isRevealed && secret?.expiry ? esc(secret.expiry) : '••/••'}</span>
         </div>
         <div>
           <span class="vault-meta-lbl">CVV</span>
-          <span class="vault-meta-val">${isUnlocked && secret?.cvv ? esc(secret.cvv) : '•••'}</span>
+          <span class="vault-meta-val">${isRevealed && secret?.cvv ? esc(secret.cvv) : '•••'}</span>
         </div>
         <div>
           <span class="vault-meta-lbl">PIN</span>
-          <span class="vault-meta-val">${isUnlocked && secret?.cardPin ? esc(secret.cardPin) : '••••'}</span>
+          <span class="vault-meta-val">${isRevealed && secret?.cardPin ? esc(secret.cardPin) : '••••'}</span>
         </div>
       </div>
 
       <div class="vault-card-footer">
-        <span class="vault-holder">${isUnlocked && secret?.cardHolder ? esc(secret.cardHolder) : '••••••••••'}</span>
+        <span class="vault-holder">${isRevealed && secret?.cardHolder ? esc(secret.cardHolder) : '••••••••••'}</span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="vault-copy-pill" data-copy-field="cardNumber" data-item-id="${esc(item.id)}">📋 Number</button>
           <button type="button" class="vault-copy-pill" data-copy-field="expiry" data-item-id="${esc(item.id)}">📋 Exp</button>
@@ -237,7 +260,8 @@ function renderCardTile(item, isUnlocked) {
 }
 
 function renderPasswordTile(item, isUnlocked) {
-  const secret = isUnlocked ? decryptedCache.get(String(item.id)) : null;
+  const isRevealed = isUnlocked && revealedItemId === String(item.id);
+  const secret = isRevealed ? decryptedCache.get(String(item.id)) : null;
   return `
     <div class="vault-pass-card">
       <div class="vault-card-top">
@@ -246,18 +270,18 @@ function renderPasswordTile(item, isUnlocked) {
           <div class="vault-card-network">${esc(item.subtitle || 'Account')}</div>
         </div>
         <div class="vault-card-actions">
-          <button type="button" class="vault-icon-btn" data-vault-reveal="${esc(item.id)}" title="${isUnlocked ? 'Unlocked' : 'Enter PIN to reveal'}">
-            ${isUnlocked ? '🔓' : '👁'}
+          <button type="button" class="vault-icon-btn" data-vault-reveal="${esc(item.id)}" title="${isRevealed ? 'Hide password' : 'Tap to reveal'}">
+            ${isRevealed ? '🙈' : '👁'}
           </button>
           <button type="button" class="vault-icon-btn" data-vault-delete="${esc(item.id)}" title="Delete">🗑</button>
         </div>
       </div>
       <div class="vault-pass-secret">
         <span class="vault-meta-lbl">PASSWORD</span>
-        <div class="vault-pass-value">${isUnlocked && secret?.password ? esc(secret.password) : '••••••••••••'}</div>
+        <div class="vault-pass-value">${isRevealed && secret?.password ? esc(secret.password) : '••••••••••••'}</div>
       </div>
       <div class="vault-card-footer">
-        <span class="vault-holder">${esc(secret?.url || '')}</span>
+        <span class="vault-holder">${esc(isRevealed ? (secret?.url || '') : '')}</span>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="vault-copy-pill" data-copy-field="username" data-item-id="${esc(item.id)}">📋 User</button>
           <button type="button" class="vault-copy-pill" data-copy-field="password" data-item-id="${esc(item.id)}">📋 Pass</button>
@@ -400,11 +424,8 @@ function bindVaultEvents() {
 
   document.querySelectorAll('[data-vault-reveal]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (unlockedKey) {
-        lockVaultNow();
-      } else {
-        requireUnlocked(() => {});
-      }
+      const id = btn.dataset.vaultReveal;
+      requireUnlocked(() => toggleRevealItem(id));
     });
   });
 

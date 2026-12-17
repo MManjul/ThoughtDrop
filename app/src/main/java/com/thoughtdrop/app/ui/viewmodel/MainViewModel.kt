@@ -953,6 +953,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _decryptedPasswords = MutableStateFlow<Map<String, VaultPasswordSecret>>(emptyMap())
     val decryptedPasswords: StateFlow<Map<String, VaultPasswordSecret>> = _decryptedPasswords.asStateFlow()
 
+    private val _revealedVaultItemId = MutableStateFlow<String?>(null)
+    val revealedVaultItemId: StateFlow<String?> = _revealedVaultItemId.asStateFlow()
+    private var vaultRevealAutoHideJob: kotlinx.coroutines.Job? = null
+
+    private val _showVaultPinDialog = MutableStateFlow(false)
+    val showVaultPinDialog: StateFlow<Boolean> = _showVaultPinDialog.asStateFlow()
+    private var pendingVaultUnlockAction: (() -> Unit)? = null
+
+    fun requestVaultUnlock(onUnlocked: () -> Unit = {}) {
+        if (_isVaultUnlocked.value) {
+            onUnlocked()
+        } else {
+            _vaultPinError.value = null
+            pendingVaultUnlockAction = onUnlocked
+            _showVaultPinDialog.value = true
+        }
+    }
+
+    fun dismissVaultPinDialog() {
+        _showVaultPinDialog.value = false
+        pendingVaultUnlockAction = null
+        _vaultPinError.value = null
+    }
+
+    fun runPendingVaultAction() {
+        _showVaultPinDialog.value = false
+        val action = pendingVaultUnlockAction
+        pendingVaultUnlockAction = null
+        action?.invoke()
+    }
+
+    fun toggleRevealVaultItem(id: String) {
+        vaultRevealAutoHideJob?.cancel()
+        if (_revealedVaultItemId.value == id) {
+            _revealedVaultItemId.value = null
+        } else {
+            _revealedVaultItemId.value = id
+            vaultRevealAutoHideJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(25000)
+                _revealedVaultItemId.value = null
+            }
+        }
+    }
+
     fun isVaultPinConfigured(): Boolean {
         return !settingsRepo.getVaultSalt().isNullOrBlank() && !settingsRepo.getVaultPinVerifier().isNullOrBlank()
     }
@@ -1036,8 +1080,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun lockVaultNow() {
         vaultAutoLockJob?.cancel()
         vaultAutoLockJob = null
+        vaultRevealAutoHideJob?.cancel()
+        vaultRevealAutoHideJob = null
         activeVaultKey = null
         _isVaultUnlocked.value = false
+        _revealedVaultItemId.value = null
         _vaultSecondsLeft.value = 0
         _decryptedCards.value = emptyMap()
         _decryptedPasswords.value = emptyMap()

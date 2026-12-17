@@ -3,9 +3,12 @@ package com.thoughtdrop.app.ui.screens
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,7 +69,14 @@ private fun formatDigits(num: String): String {
 private fun copyToClipboard(context: Context, label: String, value: String) {
     if (value.isBlank()) return
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    cm?.setPrimaryClip(ClipData.newPlainText(label, value))
+    val clip = ClipData.newPlainText(label, value).apply {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+    }
+    cm?.setPrimaryClip(clip)
     Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
 }
 
@@ -75,6 +86,8 @@ fun LazyListScope.vaultDashboardSection(
     isUnlocked: Boolean,
     secondsLeft: Int,
     pinError: String?,
+    revealedItemId: String?,
+    showPinDialog: Boolean,
     decryptedCards: Map<String, VaultCardSecret>,
     decryptedPasswords: Map<String, VaultPasswordSecret>,
     accentAmber: Color
@@ -82,10 +95,8 @@ fun LazyListScope.vaultDashboardSection(
     item(key = "vault_header_and_controls") {
         val context = LocalContext.current
         var activeTab by remember { mutableStateOf("all") } // all, card, password
-        var showPinDialog by remember { mutableStateOf(false) }
         var showAddDialog by remember { mutableStateOf(false) }
         var addType by remember { mutableStateOf("card") }
-        var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
         // Enable FLAG_SECURE while Vault is unlocked so screenshots/recents cannot capture secrets
         DisposableEffect(isUnlocked) {
@@ -101,13 +112,7 @@ fun LazyListScope.vaultDashboardSection(
         }
 
         fun requireUnlocked(action: () -> Unit) {
-            if (isUnlocked) {
-                action()
-            } else {
-                viewModel.clearVaultPinError()
-                pendingAction = action
-                showPinDialog = true
-            }
+            viewModel.requestVaultUnlock(action)
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -145,11 +150,7 @@ fun LazyListScope.vaultDashboardSection(
                     border = BorderStroke(1.dp, if (isUnlocked) Color(0x66EF4444) else Color(0x6638BDF8)),
                     modifier = Modifier.clickable {
                         if (isUnlocked) viewModel.lockVaultNow()
-                        else {
-                            viewModel.clearVaultPinError()
-                            pendingAction = null
-                            showPinDialog = true
-                        }
+                        else viewModel.requestVaultUnlock {}
                     }
                 ) {
                     Row(
@@ -237,9 +238,7 @@ fun LazyListScope.vaultDashboardSection(
                 errorMsg = pinError,
                 onSubmit = { pin, confirmPin ->
                     val onSuccess = {
-                        showPinDialog = false
-                        pendingAction?.invoke()
-                        pendingAction = null
+                        viewModel.runPendingVaultAction()
                     }
                     if (!viewModel.isVaultPinConfigured()) {
                         viewModel.setupVaultPin(pin, confirmPin, onSuccess)
@@ -248,9 +247,7 @@ fun LazyListScope.vaultDashboardSection(
                     }
                 },
                 onDismiss = {
-                    showPinDialog = false
-                    pendingAction = null
-                    viewModel.clearVaultPinError()
+                    viewModel.dismissVaultPinDialog()
                 }
             )
         }
@@ -293,34 +290,38 @@ fun LazyListScope.vaultDashboardSection(
     } else {
         items(itemsList, key = { "vault_${it.id}" }) { item ->
             val context = LocalContext.current
+            val isRevealed = isUnlocked && revealedItemId == item.id
             if (item.itemType == "card") {
                 VaultBankCardItem(
                     item = item,
-                    secret = if (isUnlocked) decryptedCards[item.id] else null,
-                    isUnlocked = isUnlocked,
-                    onToggleLock = {
-                        if (isUnlocked) viewModel.lockVaultNow()
-                        else Toast.makeText(context, "Tap Unlock above to enter your Vault PIN", Toast.LENGTH_SHORT).show()
+                    secret = if (isRevealed) decryptedCards[item.id] else null,
+                    isRevealed = isRevealed,
+                    onToggleReveal = {
+                        viewModel.requestVaultUnlock { viewModel.toggleRevealVaultItem(item.id) }
                     },
-                    onCopyField = { fieldLabel, value ->
-                        if (isUnlocked && !value.isNullOrBlank()) copyToClipboard(context, fieldLabel, value)
-                        else Toast.makeText(context, if (!isUnlocked) "Unlock Vault with PIN first" else "$fieldLabel is empty", Toast.LENGTH_SHORT).show()
+                    onCopyField = { fieldLabel, selector ->
+                        viewModel.requestVaultUnlock {
+                            val sec = viewModel.decryptedCards.value[item.id]
+                            val value = selector(sec)
+                            if (!value.isNullOrBlank()) copyToClipboard(context, fieldLabel, value)
+                            else Toast.makeText(context, "$fieldLabel is empty", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onCopyAll = {
-                        val sec = decryptedCards[item.id]
-                        if (isUnlocked && sec != null) {
-                            val allText = listOfNotNull(
-                                "${item.label} (${item.subtitle.ifBlank { "Card" }})",
-                                sec.cardNumber.takeIf { it.isNotBlank() }?.let { "Card: ${formatDigits(it)}" },
-                                sec.expiry.takeIf { it.isNotBlank() }?.let { "Expiry: $it" },
-                                sec.cvv.takeIf { it.isNotBlank() }?.let { "CVV: $it" },
-                                sec.cardPin.takeIf { it.isNotBlank() }?.let { "PIN: $it" },
-                                sec.cardHolder.takeIf { it.isNotBlank() }?.let { "Holder: $it" },
-                                sec.notes.takeIf { it.isNotBlank() }?.let { "Notes: $it" }
-                            ).joinToString("\n")
-                            copyToClipboard(context, "All Card Details", allText)
-                        } else {
-                            Toast.makeText(context, "Unlock Vault with PIN first", Toast.LENGTH_SHORT).show()
+                        viewModel.requestVaultUnlock {
+                            val sec = viewModel.decryptedCards.value[item.id]
+                            if (sec != null) {
+                                val allText = listOfNotNull(
+                                    "${item.label} (${item.subtitle.ifBlank { "Card" }})",
+                                    sec.cardNumber.takeIf { it.isNotBlank() }?.let { "Card: ${formatDigits(it)}" },
+                                    sec.expiry.takeIf { it.isNotBlank() }?.let { "Expiry: $it" },
+                                    sec.cvv.takeIf { it.isNotBlank() }?.let { "CVV: $it" },
+                                    sec.cardPin.takeIf { it.isNotBlank() }?.let { "PIN: $it" },
+                                    sec.cardHolder.takeIf { it.isNotBlank() }?.let { "Holder: $it" },
+                                    sec.notes.takeIf { it.isNotBlank() }?.let { "Notes: $it" }
+                                ).joinToString("\n")
+                                copyToClipboard(context, "All Card Details", allText)
+                            }
                         }
                     },
                     onDelete = { viewModel.deleteVaultItem(item.id) }
@@ -328,25 +329,32 @@ fun LazyListScope.vaultDashboardSection(
             } else {
                 VaultPasswordCardItem(
                     item = item,
-                    secret = if (isUnlocked) decryptedPasswords[item.id] else null,
-                    isUnlocked = isUnlocked,
-                    onCopyField = { fieldLabel, value ->
-                        if (isUnlocked && !value.isNullOrBlank()) copyToClipboard(context, fieldLabel, value)
-                        else Toast.makeText(context, if (!isUnlocked) "Unlock Vault with PIN first" else "$fieldLabel is empty", Toast.LENGTH_SHORT).show()
+                    secret = if (isRevealed) decryptedPasswords[item.id] else null,
+                    isRevealed = isRevealed,
+                    onToggleReveal = {
+                        viewModel.requestVaultUnlock { viewModel.toggleRevealVaultItem(item.id) }
+                    },
+                    onCopyField = { fieldLabel, selector ->
+                        viewModel.requestVaultUnlock {
+                            val sec = viewModel.decryptedPasswords.value[item.id]
+                            val value = selector(sec)
+                            if (!value.isNullOrBlank()) copyToClipboard(context, fieldLabel, value)
+                            else Toast.makeText(context, "$fieldLabel is empty", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onCopyAll = {
-                        val sec = decryptedPasswords[item.id]
-                        if (isUnlocked && sec != null) {
-                            val allText = listOfNotNull(
-                                item.label,
-                                sec.username.takeIf { it.isNotBlank() }?.let { "User: $it" },
-                                sec.password.takeIf { it.isNotBlank() }?.let { "Password: $it" },
-                                sec.url.takeIf { it.isNotBlank() }?.let { "URL: $it" },
-                                sec.notes.takeIf { it.isNotBlank() }?.let { "Notes: $it" }
-                            ).joinToString("\n")
-                            copyToClipboard(context, "All Login Details", allText)
-                        } else {
-                            Toast.makeText(context, "Unlock Vault with PIN first", Toast.LENGTH_SHORT).show()
+                        viewModel.requestVaultUnlock {
+                            val sec = viewModel.decryptedPasswords.value[item.id]
+                            if (sec != null) {
+                                val allText = listOfNotNull(
+                                    item.label,
+                                    sec.username.takeIf { it.isNotBlank() }?.let { "User: $it" },
+                                    sec.password.takeIf { it.isNotBlank() }?.let { "Password: $it" },
+                                    sec.url.takeIf { it.isNotBlank() }?.let { "URL: $it" },
+                                    sec.notes.takeIf { it.isNotBlank() }?.let { "Notes: $it" }
+                                ).joinToString("\n")
+                                copyToClipboard(context, "All Login Details", allText)
+                            }
                         }
                     },
                     onDelete = { viewModel.deleteVaultItem(item.id) }
@@ -360,14 +368,14 @@ fun LazyListScope.vaultDashboardSection(
 private fun VaultBankCardItem(
     item: VaultItemEntity,
     secret: VaultCardSecret?,
-    isUnlocked: Boolean,
-    onToggleLock: () -> Unit,
-    onCopyField: (String, String?) -> Unit,
+    isRevealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onCopyField: (String, (VaultCardSecret?) -> String?) -> Unit,
     onCopyAll: () -> Unit,
     onDelete: () -> Unit
 ) {
     val masked = "••••  ••••  ••••  ${item.last4.ifBlank { "••••" }}"
-    val displayNumber = if (isUnlocked && secret != null && secret.cardNumber.isNotBlank()) {
+    val displayNumber = if (isRevealed && secret != null && secret.cardNumber.isNotBlank()) {
         formatDigits(secret.cardNumber)
     } else masked
 
@@ -384,10 +392,10 @@ private fun VaultBankCardItem(
                     Text(item.subtitle.ifBlank { "Card" }, fontSize = 11.5.sp, color = Color(0xB3FFFFFF))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    IconButton(onClick = onToggleLock, modifier = Modifier.size(30.dp)) {
+                    IconButton(onClick = onToggleReveal, modifier = Modifier.size(30.dp)) {
                         Icon(
-                            if (isUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Visibility,
-                            contentDescription = "Reveal",
+                            if (isRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (isRevealed) "Hide" else "Reveal",
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)
                         )
@@ -410,21 +418,21 @@ private fun VaultBankCardItem(
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Column {
                     Text("EXPIRY", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0x88FFFFFF))
-                    Text(if (isUnlocked && secret != null && secret.expiry.isNotBlank()) secret.expiry else "••/••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (isRevealed && secret != null && secret.expiry.isNotBlank()) secret.expiry else "••/••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 Column {
                     Text("CVV", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0x88FFFFFF))
-                    Text(if (isUnlocked && secret != null && secret.cvv.isNotBlank()) secret.cvv else "•••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (isRevealed && secret != null && secret.cvv.isNotBlank()) secret.cvv else "•••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
                 }
                 Column {
                     Text("PIN", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color(0x88FFFFFF))
-                    Text(if (isUnlocked && secret != null && secret.cardPin.isNotBlank()) secret.cardPin else "••••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(if (isRevealed && secret != null && secret.cardPin.isNotBlank()) secret.cardPin else "••••", fontSize = 13.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color.White)
                 }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = if (isUnlocked && secret != null && secret.cardHolder.isNotBlank()) secret.cardHolder.uppercase() else "••••••••••",
+                    text = if (isRevealed && secret != null && secret.cardHolder.isNotBlank()) secret.cardHolder.uppercase() else "••••••••••",
                     fontSize = 11.sp,
                     color = Color(0xB3FFFFFF)
                 )
@@ -432,10 +440,10 @@ private fun VaultBankCardItem(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SmallCopyChip("📋 Number") { onCopyField("Card Number", secret?.cardNumber) }
-                    SmallCopyChip("📋 Exp") { onCopyField("Expiry", secret?.expiry) }
-                    SmallCopyChip("📋 CVV") { onCopyField("CVV", secret?.cvv) }
-                    SmallCopyChip("📋 PIN") { onCopyField("PIN", secret?.cardPin) }
+                    SmallCopyChip("📋 Number") { onCopyField("Card Number") { it?.cardNumber } }
+                    SmallCopyChip("📋 Exp") { onCopyField("Expiry") { it?.expiry } }
+                    SmallCopyChip("📋 CVV") { onCopyField("CVV") { it?.cvv } }
+                    SmallCopyChip("📋 PIN") { onCopyField("PIN") { it?.cardPin } }
                     SmallCopyChip("📋 Copy All", highlight = true, onClick = onCopyAll)
                 }
             }
@@ -447,8 +455,9 @@ private fun VaultBankCardItem(
 private fun VaultPasswordCardItem(
     item: VaultItemEntity,
     secret: VaultPasswordSecret?,
-    isUnlocked: Boolean,
-    onCopyField: (String, String?) -> Unit,
+    isRevealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onCopyField: (String, (VaultPasswordSecret?) -> String?) -> Unit,
     onCopyAll: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -464,8 +473,18 @@ private fun VaultPasswordCardItem(
                     Text("🔑 ${item.label}", fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
                     Text(item.subtitle.ifBlank { "Account" }, fontSize = 11.5.sp, color = TextSecondary)
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    IconButton(onClick = onToggleReveal, modifier = Modifier.size(28.dp)) {
+                        Icon(
+                            if (isRevealed) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (isRevealed) "Hide" else "Reveal",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = TextSecondary, modifier = Modifier.size(16.dp))
+                    }
                 }
             }
 
@@ -473,7 +492,7 @@ private fun VaultPasswordCardItem(
                 Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
                     Text("PASSWORD", fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = TextSecondary)
                     Text(
-                        text = if (isUnlocked && secret != null && secret.password.isNotBlank()) secret.password else "••••••••••••",
+                        text = if (isRevealed && secret != null && secret.password.isNotBlank()) secret.password else "••••••••••••",
                         fontSize = 13.5.sp,
                         fontFamily = FontFamily.Monospace,
                         color = TextPrimary
@@ -486,11 +505,11 @@ private fun VaultPasswordCardItem(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                SmallCopyChip("📋 User") { onCopyField("Username", secret?.username ?: item.subtitle) }
+                SmallCopyChip("📋 User") { onCopyField("Username") { it?.username ?: item.subtitle } }
                 Spacer(Modifier.width(6.dp))
-                SmallCopyChip("📋 Pass") { onCopyField("Password", secret?.password) }
+                SmallCopyChip("📋 Pass") { onCopyField("Password") { it?.password } }
                 Spacer(Modifier.width(6.dp))
-                SmallCopyChip("📋 URL") { onCopyField("URL", secret?.url) }
+                SmallCopyChip("📋 URL") { onCopyField("URL") { it?.url } }
                 Spacer(Modifier.width(6.dp))
                 SmallCopyChip("📋 Copy All", highlight = true, onClick = onCopyAll)
             }

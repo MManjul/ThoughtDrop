@@ -76,6 +76,9 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         // App went to background
         wasInBackground = true
+        if (!viewModel.suppressNextBackgroundLock) {
+            viewModel.lockVaultNow()
+        }
     }
 
     override fun onResume() {

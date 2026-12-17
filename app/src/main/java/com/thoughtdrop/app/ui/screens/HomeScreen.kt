@@ -95,6 +95,8 @@ fun HomeScreen(
     val isVaultUnlocked by viewModel.isVaultUnlocked.collectAsState()
     val vaultSecondsLeft by viewModel.vaultSecondsLeft.collectAsState()
     val vaultPinError by viewModel.vaultPinError.collectAsState()
+    val revealedVaultItemId by viewModel.revealedVaultItemId.collectAsState()
+    val showVaultPinDialog by viewModel.showVaultPinDialog.collectAsState()
     val decryptedCards by viewModel.decryptedCards.collectAsState()
     val decryptedPasswords by viewModel.decryptedPasswords.collectAsState()
     val isDeviceLockEnabled by viewModel.isDeviceLockEnabled.collectAsState()
@@ -994,6 +996,8 @@ fun HomeScreen(
                         isUnlocked = isVaultUnlocked,
                         secondsLeft = vaultSecondsLeft,
                         pinError = vaultPinError,
+                        revealedItemId = revealedVaultItemId,
+                        showPinDialog = showVaultPinDialog,
                         decryptedCards = decryptedCards,
                         decryptedPasswords = decryptedPasswords,
                         accentAmber = accentAmber
