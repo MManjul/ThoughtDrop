@@ -69,6 +69,8 @@ fun SettingsDialog(
     onSignInGoogle: ((android.content.Context, (Boolean, String?) -> Unit) -> Unit)? = null,
     onSignOutGoogle: (() -> Unit)? = null,
     onExportBackup: (() -> String)? = null,
+    onRequirePro: ((() -> Unit) -> Unit)? = null,
+    onOpenProUpgrade: (() -> Unit)? = null,
     onBeforeExternalPicker: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -235,6 +237,37 @@ fun SettingsDialog(
                         .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+
+                    val isProUnlocked by settingsRepo.proUnlockedFlow.collectAsState()
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (isProUnlocked) Color(0x1E10B981) else Color(0x1EF59E0B),
+                        border = BorderStroke(1.2.dp, if (isProUnlocked) Color(0x5510B981) else Color(0x66F59E0B)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { if (!isProUnlocked) onOpenProUpgrade?.invoke() }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(if (isProUnlocked) "✨" else "🔒", fontSize = 22.sp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isProUnlocked) "ThoughtDrop Pro Active" else "Unlock ThoughtDrop Pro",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (isProUnlocked) Color(0xFF6EE7B7) else Color(0xFFFCD34D)
+                                )
+                                Text(
+                                    text = if (isProUnlocked) "Health AI, Vault, Bills, PDF & Backups unlocked" else "Tap to unlock Health AI, Vault, Bills, PDF & Backups (1-time purchase or Promo Code)",
+                                    fontSize = 11.5.sp,
+                                    color = Color(0xFFD1D5DB)
+                                )
+                            }
+                        }
+                    }
 
                     // -----------------------------------------------------------------
                     // DAILY USAGE METER CARD
@@ -1192,9 +1225,16 @@ fun SettingsDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    onBeforeExternalPicker()
-                                    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                                    backupLauncher.launch("thoughtdrop-backup-$today.json")
+                                    val launchBackup = {
+                                        onBeforeExternalPicker()
+                                        val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                        backupLauncher.launch("thoughtdrop-backup-$today.json")
+                                    }
+                                    if (onRequirePro != null) {
+                                        onRequirePro(launchBackup)
+                                    } else {
+                                        launchBackup()
+                                    }
                                 }
                         ) {
                             Row(

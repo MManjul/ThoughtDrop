@@ -25,6 +25,7 @@ import {
   getVaultMeta,
   saveVaultMeta
 } from './db.js';
+import { requirePro } from './pro.js';
 
 let allVaultItems = [];
 let vaultMeta = null;
@@ -447,20 +448,24 @@ function bindVaultEvents() {
   document.getElementById('vault-lock-now-btn')?.addEventListener('click', lockVaultNow);
 
   document.getElementById('vault-add-card-btn')?.addEventListener('click', () => {
-    requireUnlocked(() => {
-      addItemType = 'card';
-      editingItem = null;
-      showAddModal = true;
-      renderVaultDashboard();
+    requirePro(() => {
+      requireUnlocked(() => {
+        addItemType = 'card';
+        editingItem = null;
+        showAddModal = true;
+        renderVaultDashboard();
+      });
     });
   });
 
   document.getElementById('vault-add-pass-btn')?.addEventListener('click', () => {
-    requireUnlocked(() => {
-      addItemType = 'password';
-      editingItem = null;
-      showAddModal = true;
-      renderVaultDashboard();
+    requirePro(() => {
+      requireUnlocked(() => {
+        addItemType = 'password';
+        editingItem = null;
+        showAddModal = true;
+        renderVaultDashboard();
+      });
     });
   });
 

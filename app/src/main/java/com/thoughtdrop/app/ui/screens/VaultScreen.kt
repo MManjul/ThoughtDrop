@@ -178,9 +178,11 @@ fun LazyListScope.vaultDashboardSection(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        requireUnlocked {
-                            addType = "card"
-                            showAddDialog = true
+                        viewModel.requirePro {
+                            requireUnlocked {
+                                addType = "card"
+                                showAddDialog = true
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = accentAmber, contentColor = Color.Black),
@@ -190,9 +192,11 @@ fun LazyListScope.vaultDashboardSection(
                 }
                 OutlinedButton(
                     onClick = {
-                        requireUnlocked {
-                            addType = "password"
-                            showAddDialog = true
+                        viewModel.requirePro {
+                            requireUnlocked {
+                                addType = "password"
+                                showAddDialog = true
+                            }
                         }
                     },
                     border = BorderStroke(1.dp, Color(0x6638BDF8)),

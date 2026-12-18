@@ -188,6 +188,7 @@ fun LazyListScope.healthDashboardSection(
         val healthReportLoading by viewModel.healthReportLoading.collectAsState()
         val healthAskLoading by viewModel.healthAskLoading.collectAsState()
         val healthAskResult by viewModel.healthAskResult.collectAsState()
+        val isPro by viewModel.isProUnlocked.collectAsState()
         var askQuestionText by remember { mutableStateOf("") }
         var isTtsReady by remember { mutableStateOf(false) }
         var isSpeaking by remember { mutableStateOf(false) }
@@ -302,14 +303,15 @@ fun LazyListScope.healthDashboardSection(
                         Text("🩺 Health Vitals", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0x3338BDF8),
-                            border = BorderStroke(1.dp, Color(0x6638BDF8))
+                            color = if (isPro) Color(0x3310B981) else Color(0x33F59E0B),
+                            border = BorderStroke(1.dp, if (isPro) Color(0x6610B981) else Color(0x66F59E0B)),
+                            modifier = Modifier.clickable { if (!isPro) viewModel.openProUpgrade() }
                         ) {
                             Text(
-                                text = "PRO",
+                                text = if (isPro) "PRO ACTIVE" else "🔒 PRO",
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7DD3FC),
+                                color = if (isPro) Color(0xFF6EE7B7) else Color(0xFFFCD34D),
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }
@@ -322,7 +324,9 @@ fun LazyListScope.healthDashboardSection(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0x2838BDF8),
                         border = BorderStroke(1.dp, Color(0x6638BDF8)),
-                        modifier = Modifier.clickable { showReportPanel = !showReportPanel }
+                        modifier = Modifier.clickable {
+                            viewModel.requirePro { showReportPanel = !showReportPanel }
+                        }
                     ) {
                         Text(
                             text = "📊 Report",
@@ -410,8 +414,10 @@ fun LazyListScope.healthDashboardSection(
                                 color = Color(0x28A78BFA),
                                 border = BorderStroke(1.dp, Color(0x44A78BFA)),
                                 modifier = Modifier.clickable {
-                                    askQuestionText = promptQ
-                                    viewModel.askHealthQuestion(promptQ)
+                                    viewModel.requirePro {
+                                        askQuestionText = promptQ
+                                        viewModel.askHealthQuestion(promptQ)
+                                    }
                                 }
                             ) {
                                 Text(
@@ -431,15 +437,17 @@ fun LazyListScope.healthDashboardSection(
                             shape = RoundedCornerShape(12.dp),
                             color = Color(0x33A78BFA),
                             modifier = Modifier.clickable {
-                                try {
-                                    viewModel.suppressNextBackgroundLock = true
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask about your health...")
+                                viewModel.requirePro {
+                                    try {
+                                        viewModel.suppressNextBackgroundLock = true
+                                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask about your health...")
+                                        }
+                                        voiceAskLauncher.launch(intent)
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
                                     }
-                                    voiceAskLauncher.launch(intent)
-                                } catch (e: Exception) {
-                                    Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         ) {
@@ -464,7 +472,7 @@ fun LazyListScope.healthDashboardSection(
                             modifier = Modifier.weight(1f)
                         )
                         Button(
-                            onClick = { viewModel.askHealthQuestion(askQuestionText) },
+                            onClick = { viewModel.requirePro { viewModel.askHealthQuestion(askQuestionText) } },
                             enabled = !healthAskLoading && askQuestionText.isNotBlank(),
                             colors = ButtonDefaults.buttonColors(containerColor = HealthViolet),
                             shape = RoundedCornerShape(12.dp),
@@ -612,11 +620,13 @@ fun LazyListScope.healthDashboardSection(
 
                         Button(
                             onClick = {
-                                if (pendingAttachments.isEmpty() && quickText.isBlank()) {
-                                    Toast.makeText(context, "Attach one or more photos/PDFs or type a reading first.", Toast.LENGTH_SHORT).show()
-                                } else {
-                                    viewModel.analyzeHealthBatch(quickText.trim())
-                                    quickText = ""
+                                viewModel.requirePro {
+                                    if (pendingAttachments.isEmpty() && quickText.isBlank()) {
+                                        Toast.makeText(context, "Attach one or more photos/PDFs or type a reading first.", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        viewModel.analyzeHealthBatch(quickText.trim())
+                                        quickText = ""
+                                    }
                                 }
                             },
                             enabled = !isAnalyzing,

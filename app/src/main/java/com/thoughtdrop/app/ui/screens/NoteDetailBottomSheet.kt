@@ -82,7 +82,8 @@ fun NoteDetailBottomSheet(
     onDelete: () -> Unit,
     onDeleteImage: ((String) -> Unit)? = null,
     onPlayAudioPath: ((Long, String) -> Unit)? = null,
-    onSeekAudio: ((Int) -> Unit)? = null
+    onSeekAudio: ((Int) -> Unit)? = null,
+    onRequirePro: ((() -> Unit) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -307,7 +308,11 @@ fun NoteDetailBottomSheet(
                             .background(GlassSurfaceHighlight, CircleShape)
                             .border(BorderStroke(0.8.dp, GlassBorderBrush), CircleShape)
                             .clickable {
-                                PdfExportUtils.exportNoteAsPdf(context, note)
+                                if (onRequirePro != null) {
+                                    onRequirePro { PdfExportUtils.exportNoteAsPdf(context, note) }
+                                } else {
+                                    PdfExportUtils.exportNoteAsPdf(context, note)
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {

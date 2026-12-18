@@ -4,6 +4,7 @@
 
 import { analyzeBillDocument } from './ai.js';
 import { saveBillItem, deleteBillItem, onBillsChanged } from './db.js';
+import { requirePro } from './pro.js';
 
 let allBills = [];
 let activeBillFilter = 'all';
@@ -255,31 +256,33 @@ function bindBillsEvents() {
     });
   });
 
-  document.getElementById('bill-analyze-btn')?.addEventListener('click', async () => {
-    const textInput = document.getElementById('bill-quick-input')?.value?.trim() || '';
-    if (!textInput && pendingBillFiles.length === 0) {
-      alert('Attach a receipt photo/PDF or type an expense/subscription first.');
-      return;
-    }
-    billAnalyzing = true;
-    renderBillsDashboard();
-    try {
-      const filesPayload = [];
-      for (const f of pendingBillFiles) {
-        const base64 = await fileToBase64(f);
-        const mimeType = f.type || (f.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-        filesPayload.push({ base64, mimeType });
+  document.getElementById('bill-analyze-btn')?.addEventListener('click', () => {
+    requirePro(async () => {
+      const textInput = document.getElementById('bill-quick-input')?.value?.trim() || '';
+      if (!textInput && pendingBillFiles.length === 0) {
+        alert('Attach a receipt photo/PDF or type an expense/subscription first.');
+        return;
       }
-      const parsed = await analyzeBillDocument({ files: filesPayload, textInput });
-      await saveBillItem(parsed);
-      pendingBillFiles = [];
-      billAnalyzing = false;
+      billAnalyzing = true;
       renderBillsDashboard();
-    } catch (err) {
-      billAnalyzing = false;
-      alert(`Bill analysis failed: ${err.message}`);
-      renderBillsDashboard();
-    }
+      try {
+        const filesPayload = [];
+        for (const f of pendingBillFiles) {
+          const base64 = await fileToBase64(f);
+          const mimeType = f.type || (f.name.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+          filesPayload.push({ base64, mimeType });
+        }
+        const parsed = await analyzeBillDocument({ files: filesPayload, textInput });
+        await saveBillItem(parsed);
+        pendingBillFiles = [];
+        billAnalyzing = false;
+        renderBillsDashboard();
+      } catch (err) {
+        billAnalyzing = false;
+        alert(`Bill analysis failed: ${err.message}`);
+        renderBillsDashboard();
+      }
+    });
   });
 
   document.querySelectorAll('[data-bill-filter]').forEach(btn => {

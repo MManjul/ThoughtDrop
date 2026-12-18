@@ -119,6 +119,9 @@ dependencies {
     // 100% On-Device Card OCR (never sends card images to cloud/AI)
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    // Google Play Billing for 1-time ThoughtDrop Pro unlock
+    implementation("com.android.billingclient:billing-ktx:7.1.1")
+
     testImplementation("junit:junit:4.13.2")
     debugImplementation(libs.androidx.ui.tooling)
 }

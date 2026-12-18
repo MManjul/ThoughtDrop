@@ -97,6 +97,7 @@ fun HomeScreen(
     val vaultPinError by viewModel.vaultPinError.collectAsState()
     val revealedVaultItemId by viewModel.revealedVaultItemId.collectAsState()
     val showVaultPinDialog by viewModel.showVaultPinDialog.collectAsState()
+    val showProUpgradeDialog by viewModel.showProUpgradeDialog.collectAsState()
     val decryptedCards by viewModel.decryptedCards.collectAsState()
     val decryptedPasswords by viewModel.decryptedPasswords.collectAsState()
     val billItems by viewModel.billItems.collectAsState()
@@ -1069,6 +1070,7 @@ fun HomeScreen(
                     viewModel.deleteNote(note)
                     selectedNoteForDetail = null
                 },
+                onRequirePro = { action -> viewModel.requirePro(action) },
                 onDeleteImage = { imgPath -> viewModel.removeImageFromNote(note, imgPath) },
                 onPlayAudioPath = { noteId, path -> viewModel.playAudioPath(noteId, path) },
                 onSeekAudio = { pos -> viewModel.seekAudio(pos) }
@@ -1183,8 +1185,20 @@ fun HomeScreen(
                 onSignInGoogle = { ctx, cb -> viewModel.signInWithGoogle(ctx, cb) },
                 onSignOutGoogle = { viewModel.signOutCloud() },
                 onExportBackup = { viewModel.buildFullBackupJson() },
+                onRequirePro = { action -> viewModel.requirePro(action) },
+                onOpenProUpgrade = {
+                    showSettingsDialog = false
+                    viewModel.openProUpgrade()
+                },
                 onBeforeExternalPicker = { viewModel.suppressNextBackgroundLock = true },
                 onDismiss = { showSettingsDialog = false }
+            )
+        }
+
+        if (showProUpgradeDialog) {
+            ProUpgradeDialog(
+                viewModel = viewModel,
+                onDismiss = { viewModel.dismissProUpgrade() }
             )
         }
     }

@@ -72,6 +72,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _calendarStatusMessage = MutableStateFlow<String?>(null)
     val calendarStatusMessage: StateFlow<String?> = _calendarStatusMessage.asStateFlow()
 
+    val proBillingManager: com.thoughtdrop.app.billing.ProBillingManager =
+        com.thoughtdrop.app.billing.ProBillingManager(application) { via, orderId ->
+            grantProAccess(via, orderId)
+        }
+
     init {
         viewModelScope.launch {
             syncManager.currentUser.collect { user ->
@@ -82,6 +87,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+        proBillingManager.connectAndQuery()
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -1333,6 +1339,68 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             billDao.deleteBill(id)
             syncManager.deleteBillItemFromCloud(id)
+        }
+    }
+
+    // ==========================================
+    // THOUGHTDROP PRO (1-TIME UNLOCK & BILLING)
+    // ==========================================
+    val isProUnlocked: StateFlow<Boolean> = settingsRepo.proUnlockedFlow
+
+    private val _showProUpgradeDialog = MutableStateFlow(false)
+    val showProUpgradeDialog: StateFlow<Boolean> = _showProUpgradeDialog.asStateFlow()
+
+    private val _proRedeemError = MutableStateFlow<String?>(null)
+    val proRedeemError: StateFlow<String?> = _proRedeemError.asStateFlow()
+
+    private var pendingProAction: (() -> Unit)? = null
+
+    private fun grantProAccess(via: String, orderId: String? = null) {
+        settingsRepo.setProUnlocked(true, via)
+        _proRedeemError.value = null
+        _showProUpgradeDialog.value = false
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            syncManager.pushProEntitlementToCloud(true, via, orderId)
+        }
+        val action = pendingProAction
+        pendingProAction = null
+        action?.invoke()
+    }
+
+    fun openProUpgrade(onUnlocked: (() -> Unit)? = null) {
+        _proRedeemError.value = null
+        proBillingManager.clearStatus()
+        pendingProAction = onUnlocked
+        _showProUpgradeDialog.value = true
+    }
+
+    fun dismissProUpgrade() {
+        _showProUpgradeDialog.value = false
+        _proRedeemError.value = null
+        pendingProAction = null
+    }
+
+    fun requirePro(action: () -> Unit) {
+        if (isProUnlocked.value) {
+            action()
+        } else {
+            openProUpgrade(action)
+        }
+    }
+
+    fun launchProPurchase(activity: android.app.Activity) {
+        proBillingManager.launchPurchase(activity)
+    }
+
+    fun restoreProPurchase() {
+        proBillingManager.restorePurchases(silent = false)
+    }
+
+    fun redeemProPromoCode(code: String) {
+        if (com.thoughtdrop.app.billing.ProBillingManager.verifyPromoCode(code)) {
+            grantProAccess("promo_code", null)
+        } else {
+            _proRedeemError.value = "Invalid license or promo code."
         }
     }
 

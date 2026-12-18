@@ -413,12 +413,30 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_SMART_REORG_V1, true).apply()
     }
 
-    fun isHealthProUnlocked(): Boolean {
-        return prefs.getBoolean(KEY_HEALTH_PRO_UNLOCKED, true)
+    private val _proUnlockedFlow = MutableStateFlow(isProUnlocked())
+    val proUnlockedFlow: StateFlow<Boolean> = _proUnlockedFlow.asStateFlow()
+
+    fun isProUnlocked(): Boolean {
+        return prefs.getBoolean(KEY_PRO_UNLOCKED, false)
     }
 
+    fun getProUnlockedVia(): String {
+        return prefs.getString(KEY_PRO_UNLOCKED_VIA, "") ?: ""
+    }
+
+    fun setProUnlocked(unlocked: Boolean, via: String = "play_billing") {
+        prefs.edit()
+            .putBoolean(KEY_PRO_UNLOCKED, unlocked)
+            .putString(KEY_PRO_UNLOCKED_VIA, via)
+            .putBoolean(KEY_HEALTH_PRO_UNLOCKED, unlocked)
+            .apply()
+        _proUnlockedFlow.value = unlocked
+    }
+
+    fun isHealthProUnlocked(): Boolean = isProUnlocked()
+
     fun setHealthProUnlocked(unlocked: Boolean) {
-        prefs.edit().putBoolean(KEY_HEALTH_PRO_UNLOCKED, unlocked).apply()
+        setProUnlocked(unlocked, if (unlocked) "legacy" else "")
     }
 
     fun getPreferredLanguage(): String {
@@ -475,6 +493,8 @@ class SettingsRepository(context: Context) {
         private const val KEY_DEVICE_LOCK_ENABLED = "device_lock_enabled"
         private const val KEY_SMART_REORG_V1 = "smart_reorg_v1_done"
         private const val KEY_HEALTH_PRO_UNLOCKED = "health_pro_unlocked"
+        private const val KEY_PRO_UNLOCKED = "thoughtdrop_pro_unlocked"
+        private const val KEY_PRO_UNLOCKED_VIA = "thoughtdrop_pro_unlocked_via"
         private const val KEY_PREFERRED_LANGUAGE = "preferred_language"
         private const val KEY_OUTPUT_LANGUAGE_MODE = "output_language_mode"
         private const val KEY_VAULT_SALT = "vault_salt_base64"

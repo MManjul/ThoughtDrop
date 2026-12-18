@@ -216,10 +216,12 @@ fun LazyListScope.billsDashboardSection(
 
                         Button(
                             onClick = {
-                                val attach = pendingFiles.map { it.first to it.second }
-                                viewModel.analyzeAndSaveBill(attach, quickText)
-                                quickText = ""
-                                pendingFiles = emptyList()
+                                viewModel.requirePro {
+                                    val attach = pendingFiles.map { it.first to it.second }
+                                    viewModel.analyzeAndSaveBill(attach, quickText)
+                                    quickText = ""
+                                    pendingFiles = emptyList()
+                                }
                             },
                             enabled = !isAnalyzing && (quickText.isNotBlank() || pendingFiles.isNotEmpty()),
                             colors = ButtonDefaults.buttonColors(containerColor = accentAmber, contentColor = Color.Black),

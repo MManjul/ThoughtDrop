@@ -67,6 +67,7 @@ class FirebaseSyncManager private constructor() {
     private var billListener: ListenerRegistration? = null
     private var vaultListener: ListenerRegistration? = null
     private var vaultMetaListener: ListenerRegistration? = null
+    private var proEntitlementListener: ListenerRegistration? = null
     private val gson = Gson()
 
     init {
@@ -490,6 +491,22 @@ class FirebaseSyncManager private constructor() {
                     }
                 }
             }
+
+            val entitlementRef = firestore.collection("users").document(user.uid).collection("settings").document("entitlement")
+            proEntitlementListener = entitlementRef.addSnapshotListener { docSnap, _ ->
+                if (docSnap != null && docSnap.exists()) {
+                    val isPro = docSnap.getBoolean("isPro") == true
+                    val via = docSnap.getString("unlockedVia") ?: "cloud"
+                    if (isPro && !settingsRepo.isProUnlocked()) {
+                        settingsRepo.setProUnlocked(true, via)
+                    }
+                } else if (settingsRepo.isProUnlocked()) {
+                    // Push local Pro unlock to cloud if user just signed in
+                    scope.launch(Dispatchers.IO) {
+                        pushProEntitlementToCloud(true, settingsRepo.getProUnlockedVia(), null)
+                    }
+                }
+            }
         }
     }
 
@@ -508,6 +525,8 @@ class FirebaseSyncManager private constructor() {
         vaultMetaListener = null
         billListener?.remove()
         billListener = null
+        proEntitlementListener?.remove()
+        proEntitlementListener = null
     }
 
     suspend fun pushNoteToCloud(note: NoteEntity) {
@@ -784,6 +803,25 @@ class FirebaseSyncManager private constructor() {
                 .delete().await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete bill item from cloud", e)
+        }
+    }
+
+    suspend fun pushProEntitlementToCloud(isPro: Boolean, unlockedVia: String, orderId: String?) {
+        val user = auth.currentUser ?: return
+        try {
+            val data = hashMapOf<String, Any>(
+                "isPro" to isPro,
+                "unlockedVia" to unlockedVia,
+                "updatedAt" to System.currentTimeMillis()
+            )
+            if (!orderId.isNullOrBlank()) {
+                data["orderId"] = orderId
+            }
+            firestore.collection("users").document(user.uid)
+                .collection("settings").document("entitlement")
+                .set(data, SetOptions.merge()).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to push Pro entitlement to cloud", e)
         }
     }
 }

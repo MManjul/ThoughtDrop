@@ -11,6 +11,7 @@ import { exportNotePdf } from './pdf.js';
 import { initHealthModule } from './health.js';
 import { initVaultModule } from './vault.js';
 import { initBillsModule, renderBillsDashboard } from './bills.js';
+import { initProModule, requirePro, openProUpgradeModal } from './pro.js';
 
 let allNotes = [];
 let activeSection = 'notes'; // 'notes' | 'dates' | 'health' | 'vault'
@@ -38,6 +39,14 @@ function initApp() {
   initHealthModule();
   initVaultModule();
   initBillsModule();
+  initProModule((unlocked) => {
+    const pill = document.getElementById('settings-pro-banner');
+    if (pill) {
+      pill.innerHTML = unlocked
+        ? '✨ <strong>ThoughtDrop Pro Active</strong> — Health AI, Vault, Bills, PDF &amp; Backups unlocked'
+        : '🔒 <strong>Unlock ThoughtDrop Pro</strong> — Tap to enter License/Promo Code or link Android purchase';
+    }
+  });
 
   onUserChanged((user) => {
     updateAuthUI(user);
@@ -120,16 +129,22 @@ function setupEventListeners() {
   document.getElementById('add-gemini-key-btn')?.addEventListener('click', () => window.addGeminiKeyFromInput?.());
   document.getElementById('add-groq-key-btn')?.addEventListener('click', () => window.addGroqKeyFromInput?.());
   document.getElementById('export-backup-btn')?.addEventListener('click', () => {
-    const json = exportAllDataJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `thoughtdrop-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    requirePro(() => {
+      const json = exportAllDataJson();
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `thoughtdrop-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    });
+  });
+
+  document.getElementById('settings-pro-banner')?.addEventListener('click', () => {
+    requirePro(() => {});
   });
 
   // Search Capsule Input
@@ -192,7 +207,7 @@ function setupEventListeners() {
   // Note Detail Modal Actions
   document.getElementById('close-detail-btn')?.addEventListener('click', closeDetailModal);
   document.getElementById('detail-pdf-btn')?.addEventListener('click', () => {
-    if (currentEditingNote) exportNotePdf(currentEditingNote);
+    if (currentEditingNote) requirePro(() => exportNotePdf(currentEditingNote));
   });
   document.getElementById('detail-delete-btn')?.addEventListener('click', handleDeleteCurrentNote);
   document.getElementById('detail-share-btn')?.addEventListener('click', () => {

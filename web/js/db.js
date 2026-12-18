@@ -31,11 +31,13 @@ let unsubscribeHealth = null;
 let unsubscribeVault = null;
 let unsubscribeVaultMeta = null;
 let unsubscribeBills = null;
+let unsubscribePro = null;
 const notesListeners = [];
 const healthListeners = [];
 const vaultListeners = [];
 const vaultMetaListeners = [];
 const billsListeners = [];
+const proListeners = [];
 let cachedNotes = [];
 let cachedHealthEntries = [];
 let cachedVaultItems = [];
@@ -272,6 +274,18 @@ export async function initDb(user) {
       }, () => {
         loadLocalBills();
       });
+
+      if (unsubscribePro) { unsubscribePro(); unsubscribePro = null; }
+      const entitlementRef = doc(db, 'users', activeUser.uid, 'settings', 'entitlement');
+      unsubscribePro = onSnapshot(entitlementRef, (docSnap) => {
+        if (docSnap.exists() && docSnap.data()?.isPro === true) {
+          localStorage.setItem('thoughtdrop_pro_unlocked', 'true');
+          localStorage.setItem('thoughtdrop_health_pro_unlocked', 'true');
+          notifyProChanged();
+        } else if (isProUnlocked()) {
+          setProUnlocked(true, localStorage.getItem('thoughtdrop_pro_via') || 'cloud');
+        }
+      }, () => {});
 
       return;
     } catch (e) {
@@ -562,14 +576,44 @@ export async function deleteHealthEntry(entryId, user) {
   }
 }
 
+export function isProUnlocked() {
+  return localStorage.getItem('thoughtdrop_pro_unlocked') === 'true'
+    || localStorage.getItem('thoughtdrop_health_pro_unlocked') === 'true';
+}
+
+export async function setProUnlocked(unlocked, via = 'promo_code', user = null) {
+  localStorage.setItem('thoughtdrop_pro_unlocked', String(Boolean(unlocked)));
+  localStorage.setItem('thoughtdrop_health_pro_unlocked', String(Boolean(unlocked)));
+  if (via) localStorage.setItem('thoughtdrop_pro_via', via);
+  notifyProChanged();
+
+  const activeUser = user || getCurrentUser();
+  if (unlocked && activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'settings', 'entitlement');
+      await setDoc(ref, { isPro: true, unlockedVia: via, updatedAt: Date.now() }, { merge: true });
+    } catch (err) {
+      console.warn('Failed to sync Pro entitlement to Firestore:', err);
+    }
+  }
+}
+
+export function onProChanged(cb) {
+  proListeners.push(cb);
+  cb(isProUnlocked());
+}
+
+function notifyProChanged() {
+  const val = isProUnlocked();
+  proListeners.forEach(cb => cb(val));
+}
+
 export function isHealthProUnlocked() {
-  // Enabled by default for owner build; flip default to 'false' when launching public paywall
-  const stored = localStorage.getItem('thoughtdrop_health_pro_unlocked');
-  return stored === null ? true : stored === 'true';
+  return isProUnlocked();
 }
 
 export function setHealthProUnlocked(unlocked) {
-  localStorage.setItem('thoughtdrop_health_pro_unlocked', String(Boolean(unlocked)));
+  return setProUnlocked(unlocked, unlocked ? 'legacy' : '');
 }
 
 // ==========================================

@@ -16,6 +16,7 @@ import {
   isHealthProUnlocked,
   setHealthProUnlocked
 } from './db.js';
+import { requirePro, openProUpgradeModal } from './pro.js';
 
 let allHealthEntries = [];
 let activeHealthFilter = 'all';
@@ -479,7 +480,7 @@ function renderHealthDashboard() {
       <div>
         <div class="health-title-row">
           <h2 class="dates-section-title">🩺 Health Vitals &amp; Medical History</h2>
-          <span class="health-pro-pill">PRO ACTIVE</span>
+          <span class="health-pro-pill" id="health-pro-badge" style="cursor:pointer;">${isHealthProUnlocked() ? 'PRO ACTIVE' : '🔒 PRO'}</span>
         </div>
         <p class="dates-section-subtitle">
           Drop any Lab PDF, Glucometer photo, BP monitor, or Prescription — AI builds adaptive Fasting/PP/HbA1c graphs and condition groups automatically.
@@ -774,43 +775,49 @@ function bindHealthDomEvents() {
     });
   });
 
-  document.getElementById('health-analyze-btn')?.addEventListener('click', async () => {
-    const btn = document.getElementById('health-analyze-btn');
-    const textInput = document.getElementById('health-quick-input')?.value?.trim() || '';
-    if (pendingFiles.length === 0 && !textInput) {
-      alert('Please upload one or more photos/PDFs or type a quick reading.');
-      return;
-    }
-    btn.disabled = true;
-    btn.textContent = 'Analyzing…';
-    try {
-      const encodedFiles = [];
-      let firstPreview = null;
-      for (const f of pendingFiles) {
-        const base64 = await fileToBase64(f);
-        const mimeType = f.name.toLowerCase().endsWith('.pdf')
-          ? 'application/pdf'
-          : (f.type || 'image/jpeg');
-        if (!firstPreview) {
-          firstPreview = await makeCompressedThumbnail(f);
+  document.getElementById('health-pro-badge')?.addEventListener('click', () => {
+    if (!isHealthProUnlocked()) openProUpgradeModal(() => renderHealthDashboard());
+  });
+
+  document.getElementById('health-analyze-btn')?.addEventListener('click', () => {
+    requirePro(async () => {
+      const btn = document.getElementById('health-analyze-btn');
+      const textInput = document.getElementById('health-quick-input')?.value?.trim() || '';
+      if (pendingFiles.length === 0 && !textInput) {
+        alert('Please upload one or more photos/PDFs or type a quick reading.');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = 'Analyzing…';
+      try {
+        const encodedFiles = [];
+        let firstPreview = null;
+        for (const f of pendingFiles) {
+          const base64 = await fileToBase64(f);
+          const mimeType = f.name.toLowerCase().endsWith('.pdf')
+            ? 'application/pdf'
+            : (f.type || 'image/jpeg');
+          if (!firstPreview) {
+            firstPreview = await makeCompressedThumbnail(f);
+          }
+          encodedFiles.push({ base64, mimeType, fileName: f.name });
         }
-        encodedFiles.push({ base64, mimeType, fileName: f.name });
+        const results = await analyzeHealthDocument({ files: encodedFiles, textInput });
+        pendingDrafts = results.map((r, i) => ({
+          ...r,
+          attachmentPreview: i === 0 ? firstPreview : null,
+          attachmentName: pendingFiles[i]?.name || pendingFiles[0]?.name || null
+        }));
+        renderHealthDashboard();
+      } catch (err) {
+        alert(`Analysis failed: ${err.message}`);
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '✦ Analyze & Log';
+        }
       }
-      const results = await analyzeHealthDocument({ files: encodedFiles, textInput });
-      pendingDrafts = results.map((r, i) => ({
-        ...r,
-        attachmentPreview: i === 0 ? firstPreview : null,
-        attachmentName: pendingFiles[i]?.name || pendingFiles[0]?.name || null
-      }));
-      renderHealthDashboard();
-    } catch (err) {
-      alert(`Analysis failed: ${err.message}`);
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = '✦ Analyze & Log';
-      }
-    }
+    });
   });
 
   document.getElementById('draft-cancel-btn')?.addEventListener('click', () => {
@@ -887,8 +894,10 @@ function bindHealthDomEvents() {
   });
 
   document.getElementById('open-health-report-btn')?.addEventListener('click', () => {
-    reportOpen = !reportOpen;
-    renderHealthDashboard();
+    requirePro(() => {
+      reportOpen = !reportOpen;
+      renderHealthDashboard();
+    });
   });
 
   document.getElementById('close-health-report-btn')?.addEventListener('click', () => {
@@ -940,27 +949,29 @@ function bindHealthDomEvents() {
   });
 
   // Ask Health AI handlers
-  const runAskHealthAi = async (qText) => {
-    const q = (qText || '').trim();
-    if (!q) return;
-    askQuestionText = q;
-    askLoading = true;
-    stopHealthSpeech();
-    renderHealthDashboard();
-    try {
-      const healthContext = buildCompactHealthContext(allHealthEntries);
-      const res = await answerHealthQuestion({ question: q, healthContext });
-      askResult = { question: q, answer: res.answer, speakableText: res.speakableText };
-      askLoading = false;
+  const runAskHealthAi = (qText) => {
+    requirePro(async () => {
+      const q = (qText || '').trim();
+      if (!q) return;
+      askQuestionText = q;
+      askLoading = true;
+      stopHealthSpeech();
       renderHealthDashboard();
-      speakHealthAnswer(res.speakableText || res.answer);
-      const btn = document.getElementById('health-speak-toggle-btn');
-      if (btn) btn.textContent = '⏹ Stop Voice';
-    } catch (err) {
-      askLoading = false;
-      alert(`Ask Health AI failed: ${err.message}`);
-      renderHealthDashboard();
-    }
+      try {
+        const healthContext = buildCompactHealthContext(allHealthEntries);
+        const res = await answerHealthQuestion({ question: q, healthContext });
+        askResult = { question: q, answer: res.answer, speakableText: res.speakableText };
+        askLoading = false;
+        renderHealthDashboard();
+        speakHealthAnswer(res.speakableText || res.answer);
+        const btn = document.getElementById('health-speak-toggle-btn');
+        if (btn) btn.textContent = '⏹ Stop Voice';
+      } catch (err) {
+        askLoading = false;
+        alert(`Ask Health AI failed: ${err.message}`);
+        renderHealthDashboard();
+      }
+    });
   };
 
   document.getElementById('health-ask-btn')?.addEventListener('click', () => {
