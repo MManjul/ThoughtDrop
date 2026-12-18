@@ -327,10 +327,11 @@ fun HomeScreen(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = Color.Transparent,
             floatingActionButton = {
+                if (activeSection == 0 || activeSection == 1) {
                 // THE EXACT INSTALLED APP FLOATING STUDIO DOCK RESTORED
                 Surface(
                     modifier = Modifier
-                        .padding(bottom = 12.dp)
+                        .padding(bottom = 4.dp)
                         .shadow(28.dp, shape = RoundedCornerShape(36.dp), spotColor = Color.Black),
                     shape = RoundedCornerShape(36.dp),
                     color = Color(0xD90E2016),
@@ -401,8 +402,58 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
             },
-            floatingActionButtonPosition = FabPosition.Center
+            floatingActionButtonPosition = FabPosition.Center,
+            bottomBar = {
+                Surface(
+                    color = Color(0xEB0A140F),
+                    border = BorderStroke(1.dp, GlassBorderBrush),
+                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val navItems = listOf(
+                            Triple(0, "📝", "Notes"),
+                            Triple(1, "📅", "Dates"),
+                            Triple(2, "🩺", "Health"),
+                            Triple(3, "🔐", "Vault"),
+                            Triple(4, "💸", "Bills")
+                        )
+                        navItems.forEach { (idx, icon, label) ->
+                            val selected = activeSection == idx
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = if (selected) Color(0x2AF59E0B) else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable { activeSection = idx }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(icon, fontSize = 17.sp)
+                                    Text(
+                                        text = label,
+                                        fontSize = 10.sp,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        color = if (selected) accentAmber else TextSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         ) { padding ->
             LazyColumn(
                 state = listState,
@@ -410,7 +461,7 @@ fun HomeScreen(
                     .fillMaxSize()
                     .padding(padding),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 135.dp)
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = if (activeSection < 2) 110.dp else 24.dp)
             ) {
                 // 1. Top Brand Header: ✦ SPECTRUM ACTIVE + "Clear Thoughts, Bold Action" + Live Sync Badge + M Avatar
                 item(key = "brand_header") {
@@ -463,7 +514,13 @@ fun HomeScreen(
                             }
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Clear Thoughts, Bold Action",
+                                text = when (activeSection) {
+                                    1 -> "Important Dates"
+                                    2 -> "Health Hub"
+                                    3 -> "Encrypted Vault"
+                                    4 -> "Bills & Receipts"
+                                    else -> "Clear Thoughts, Bold Action"
+                                },
                                 fontSize = 21.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = TextPrimary,
@@ -487,95 +544,6 @@ fun HomeScreen(
                                 fontSize = 15.sp,
                                 color = if (currentUser != null) Color.Black else Color.White
                             )
-                        }
-                    }
-                }
-
-                // 1.5. Top-Level 2-Section Switcher: 📝 Notes vs. 📅 Important Dates
-                item(key = "section_switcher") {
-                    Surface(
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color(0x990D1913),
-                        border = BorderStroke(1.dp, GlassBorderBrush),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (activeSection == 0) accentAmber else Color.Transparent,
-                                modifier = Modifier.clickable { activeSection = 0 }
-                            ) {
-                                Text(
-                                    text = "📝 Notes (${regularNotes.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeSection == 0) Color.Black else TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (activeSection == 1) accentAmber else Color.Transparent,
-                                modifier = Modifier.clickable { activeSection = 1 }
-                            ) {
-                                Text(
-                                    text = "📅 Dates ($datesCount)",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeSection == 1) Color.Black else TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (activeSection == 2) accentAmber else Color.Transparent,
-                                modifier = Modifier.clickable { activeSection = 2 }
-                            ) {
-                                Text(
-                                    text = "🩺 Health (${healthEntries.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeSection == 2) Color.Black else TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (activeSection == 3) accentAmber else Color.Transparent,
-                                modifier = Modifier.clickable { activeSection = 3 }
-                            ) {
-                                Text(
-                                    text = "🔐 Vault (${vaultItems.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeSection == 3) Color.Black else TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = if (activeSection == 4) accentAmber else Color.Transparent,
-                                modifier = Modifier.clickable { activeSection = 4 }
-                            ) {
-                                Text(
-                                    text = "💸 Bills (${billItems.size})",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (activeSection == 4) Color.Black else TextSecondary,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                                )
-                            }
                         }
                     }
                 }

@@ -697,6 +697,10 @@ function renderNotesGrid() {
   const healthSection = document.getElementById('health-section');
   const vaultSection = document.getElementById('vault-section');
   const billsSection = document.getElementById('bills-section');
+  const dockContainer = document.querySelector('.floating-studio-dock-container');
+  if (dockContainer) {
+    dockContainer.style.display = (activeSection === 'notes' || activeSection === 'dates') ? 'flex' : 'none';
+  }
 
   if (activeSection === 'bills') {
     if (notesContainer) notesContainer.style.display = 'none';

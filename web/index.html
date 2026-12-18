@@ -42,28 +42,6 @@
     </header>
 
     <!-- 1.5 Top-Level 3-Section Switcher: 📝 Notes | 📅 Important Dates | 🩺 Health -->
-    <div class="section-switcher" id="section-switcher">
-      <button class="section-tab-btn active" data-section="notes" id="tab-notes-btn">
-        <span>📝 Notes</span>
-        <span class="section-tab-count" id="tab-count-notes">(0)</span>
-      </button>
-      <button class="section-tab-btn" data-section="dates" id="tab-dates-btn">
-        <span>📅 Important Dates</span>
-        <span class="section-tab-count" id="tab-count-dates">(0)</span>
-      </button>
-      <button class="section-tab-btn" data-section="health" id="tab-health-btn">
-        <span>🩺 Health</span>
-        <span class="section-tab-count" id="tab-count-health">(0)</span>
-      </button>
-      <button class="section-tab-btn" data-section="vault" id="tab-vault-btn">
-        <span>🔐 Vault</span>
-        <span class="section-tab-count" id="tab-count-vault">(0)</span>
-      </button>
-      <button class="section-tab-btn" data-section="bills" id="tab-bills-btn">
-        <span>💸 Bills</span>
-      </button>
-    </div>
-
     <!-- 2. Search Capsule (Exact match: compact rounded bar) -->
     <div class="search-capsule">
       <span class="search-lens-icon">
@@ -173,6 +151,30 @@
     <!-- SECTION 5: BILLS, SUBSCRIPTIONS & RECEIPTS -->
     <section id="bills-section" class="health-section" style="display: none;"></section>
   </div>
+
+  <!-- Bottom Navigation Bar (Option B: Clean Top Header) -->
+  <nav class="section-switcher" id="section-switcher" aria-label="Primary Navigation">
+    <button class="section-tab-btn active" data-section="notes" id="tab-notes-btn">
+      <span class="tab-ico">📝</span>
+      <span class="tab-lbl">Notes <span class="section-tab-count" id="tab-count-notes">(0)</span></span>
+    </button>
+    <button class="section-tab-btn" data-section="dates" id="tab-dates-btn">
+      <span class="tab-ico">📅</span>
+      <span class="tab-lbl">Dates <span class="section-tab-count" id="tab-count-dates">(0)</span></span>
+    </button>
+    <button class="section-tab-btn" data-section="health" id="tab-health-btn">
+      <span class="tab-ico">🩺</span>
+      <span class="tab-lbl">Health <span class="section-tab-count" id="tab-count-health">(0)</span></span>
+    </button>
+    <button class="section-tab-btn" data-section="vault" id="tab-vault-btn">
+      <span class="tab-ico">🔐</span>
+      <span class="tab-lbl">Vault <span class="section-tab-count" id="tab-count-vault">(0)</span></span>
+    </button>
+    <button class="section-tab-btn" data-section="bills" id="tab-bills-btn">
+      <span class="tab-ico">💸</span>
+      <span class="tab-lbl">Bills</span>
+    </button>
+  </nav>
 
   <!-- 6. THE EXACT FLOATING STUDIO DOCK RESTORED (Anchored Bottom Center) -->
   <div class="floating-studio-dock-container">
