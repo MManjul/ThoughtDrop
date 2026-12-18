@@ -56,6 +56,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val noteDao = app.database.noteDao()
     private val healthDao = app.database.healthEntryDao()
     private val vaultDao = app.database.vaultItemDao()
+    private val billDao = app.database.billItemDao()
     val settingsRepo = app.settingsRepository
 
     val voiceRecorder = VoiceRecorder(application)
@@ -75,7 +76,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             syncManager.currentUser.collect { user ->
                 if (user != null) {
-                    syncManager.startSync(noteDao, settingsRepo, viewModelScope, healthDao, vaultDao)
+                    syncManager.startSync(noteDao, settingsRepo, viewModelScope, healthDao, vaultDao, billDao)
                 } else {
                     syncManager.stopSync()
                 }
@@ -929,6 +930,55 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _healthReport.value = null
     }
 
+    private val _healthAskLoading = MutableStateFlow(false)
+    val healthAskLoading: StateFlow<Boolean> = _healthAskLoading.asStateFlow()
+
+    private val _healthAskResult = MutableStateFlow<GeminiAudioClient.HealthAskResult?>(null)
+    val healthAskResult: StateFlow<GeminiAudioClient.HealthAskResult?> = _healthAskResult.asStateFlow()
+
+    fun getPreferredLanguageCode(): String = settingsRepo.getPreferredLanguage()
+
+    fun askHealthQuestion(question: String) {
+        val q = question.trim()
+        if (q.isEmpty()) return
+        viewModelScope.launch {
+            _healthAskLoading.value = true
+            _healthError.value = null
+            val entries = healthEntries.value.sortedByDescending { it.recordedAt }.take(25)
+            val compactContext = if (entries.isEmpty()) {
+                "No health records logged yet."
+            } else {
+                entries.joinToString("\n") { e ->
+                    buildString {
+                        append("${e.dateStr} [${e.entryType}] ${e.title}")
+                        if (e.fastingMgDl != null) append(" | Fasting:${e.fastingMgDl}")
+                        if (e.ppMgDl != null) append(" | PP:${e.ppMgDl}")
+                        if (e.sugarMgDl != null && e.fastingMgDl == null && e.ppMgDl == null) append(" | Sugar:${e.sugarMgDl}")
+                        if (e.hba1c != null) append(" | HbA1c:${e.hba1c}%")
+                        if (e.systolic != null && e.diastolic != null) append(" | BP:${e.systolic}/${e.diastolic}")
+                        if (e.pulse != null) append(" | Pulse:${e.pulse}")
+                        val labs = e.getBiomarkers().take(5)
+                        if (labs.isNotEmpty()) append(" | Labs:" + labs.joinToString(",") { "${it.name}=${it.value}${it.unit}" })
+                        val meds = e.getMedicines().take(5)
+                        if (meds.isNotEmpty()) append(" | Meds:" + meds.joinToString(",") { "${it.name} ${it.dosage}" })
+                        if (e.summary.isNotBlank()) append(" | ${e.summary.take(80)}")
+                    }
+                }
+            }
+            val res = geminiClient.answerHealthQuestion(q, compactContext, settingsRepo)
+            _healthAskLoading.value = false
+            res.onSuccess { result ->
+                _healthAskResult.value = result
+            }.onFailure { err ->
+                _healthError.value = err.message ?: "Failed to answer question."
+            }
+        }
+    }
+
+    fun clearHealthAskResult() {
+        _healthAskResult.value = null
+    }
+
     // ==========================================
     // ENCRYPTED VAULT (CARDS & PASSWORDS)
     // ==========================================
@@ -960,6 +1010,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showVaultPinDialog = MutableStateFlow(false)
     val showVaultPinDialog: StateFlow<Boolean> = _showVaultPinDialog.asStateFlow()
     private var pendingVaultUnlockAction: (() -> Unit)? = null
+
+    private val _generatedRecoveryCode = MutableStateFlow<String?>(null)
+    val generatedRecoveryCode: StateFlow<String?> = _generatedRecoveryCode.asStateFlow()
+
+    fun dismissGeneratedRecoveryCode() {
+        _generatedRecoveryCode.value = null
+    }
+
+    fun buildFullBackupJson(): String {
+        val gson = com.google.gson.GsonBuilder().setPrettyPrinting().create()
+        val payload = mapOf(
+            "app" to "ThoughtDrop",
+            "version" to 1,
+            "exportedAt" to java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+                timeZone = java.util.TimeZone.getTimeZone("UTC")
+            }.format(java.util.Date()),
+            "notes" to notes.value,
+            "healthEntries" to healthEntries.value,
+            "vaultMeta" to mapOf(
+                "saltBase64" to settingsRepo.getVaultSalt(),
+                "pinVerifier" to settingsRepo.getVaultPinVerifier(),
+                "recoveryBlob" to settingsRepo.getVaultRecoveryBlob()
+            ),
+            "vaultItems" to vaultItems.value,
+            "bills" to billItems.value
+        )
+        return gson.toJson(payload)
+    }
+
+    fun hasVaultRecoveryCode(): Boolean {
+        return !settingsRepo.getVaultRecoveryBlob().isNullOrBlank()
+    }
 
     fun requestVaultUnlock(onUnlocked: () -> Unit = {}) {
         if (_isVaultUnlocked.value) {
@@ -1018,11 +1100,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val salt = VaultCrypto.generateSaltBase64()
             val key = VaultCrypto.deriveVaultKey(pin, salt)
             val verifier = VaultCrypto.createPinVerifier(key)
-            settingsRepo.saveVaultMeta(salt, verifier)
-            syncManager.pushVaultMetaToCloud(salt, verifier)
+            val recoveryCode = VaultCrypto.generateRecoveryCode()
+            val recoveryBlob = VaultCrypto.createRecoveryBlob(pin, recoveryCode, salt)
+            settingsRepo.saveVaultMeta(salt, verifier, recoveryBlob)
+            syncManager.pushVaultMetaToCloud(salt, verifier, recoveryBlob)
             activateVaultSession(key)
+            _generatedRecoveryCode.value = recoveryCode
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 onUnlocked()
+            }
+        }
+    }
+
+    fun recoverVaultWithCode(recoveryCode: String, newPin: String, onUnlocked: () -> Unit = {}) {
+        val code = recoveryCode.trim().uppercase()
+        if (code.isBlank()) {
+            _vaultPinError.value = "Enter your recovery code."
+            return
+        }
+        if (!newPin.matches(Regex("^\\d{4,6}$"))) {
+            _vaultPinError.value = "New PIN must be 4 to 6 digits."
+            return
+        }
+        val salt = settingsRepo.getVaultSalt()
+        val blob = settingsRepo.getVaultRecoveryBlob()
+        if (salt.isNullOrBlank() || blob.isNullOrBlank()) {
+            _vaultPinError.value = "No recovery code configured for this vault."
+            return
+        }
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val oldPin = VaultCrypto.recoverPinFromBlob(code, salt, blob)
+                val oldKey = VaultCrypto.deriveVaultKey(oldPin, salt)
+                val newSalt = VaultCrypto.generateSaltBase64()
+                val newKey = VaultCrypto.deriveVaultKey(newPin, newSalt)
+                val newVerifier = VaultCrypto.createPinVerifier(newKey)
+                val newRecoveryCode = VaultCrypto.generateRecoveryCode()
+                val newRecoveryBlob = VaultCrypto.createRecoveryBlob(newPin, newRecoveryCode, newSalt)
+
+                val items = vaultItems.value
+                for (item in items) {
+                    if (item.encryptedData.isBlank()) continue
+                    try {
+                        val plain = VaultCrypto.decryptVaultText(item.encryptedData, oldKey)
+                        val reEncrypted = VaultCrypto.encryptVaultText(plain, newKey)
+                        val updated = item.copy(encryptedData = reEncrypted, updatedAt = System.currentTimeMillis())
+                        vaultDao.upsertVaultItem(updated)
+                        syncManager.pushVaultItemToCloud(updated)
+                    } catch (_: Exception) {}
+                }
+
+                settingsRepo.saveVaultMeta(newSalt, newVerifier, newRecoveryBlob)
+                syncManager.pushVaultMetaToCloud(newSalt, newVerifier, newRecoveryBlob)
+                activateVaultSession(newKey)
+                _generatedRecoveryCode.value = newRecoveryCode
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    onUnlocked()
+                }
+            } catch (_: Exception) {
+                _vaultPinError.value = "Invalid recovery code."
             }
         }
     }
@@ -1149,6 +1285,54 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _decryptedCards.value = _decryptedCards.value - id
             _decryptedPasswords.value = _decryptedPasswords.value - id
             syncManager.deleteVaultItemFromCloud(id)
+        }
+    }
+
+    // ==========================================
+    // BILLS, SUBSCRIPTIONS & RECEIPTS
+    // ==========================================
+    val billItems: StateFlow<List<com.thoughtdrop.app.data.model.BillItemEntity>> = billDao.getAllBills()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _billAnalyzing = MutableStateFlow(false)
+    val billAnalyzing: StateFlow<Boolean> = _billAnalyzing.asStateFlow()
+
+    private val _billError = MutableStateFlow<String?>(null)
+    val billError: StateFlow<String?> = _billError.asStateFlow()
+
+    fun analyzeAndSaveBill(attachments: List<Pair<ByteArray, String>>, textInput: String) {
+        if (attachments.isEmpty() && textInput.isBlank()) return
+        viewModelScope.launch {
+            _billAnalyzing.value = true
+            _billError.value = null
+            val res = geminiClient.analyzeBillMedia(attachments, textInput, settingsRepo)
+            _billAnalyzing.value = false
+            res.onSuccess { parsed ->
+                val bill = com.thoughtdrop.app.data.model.BillItemEntity(
+                    merchant = parsed.merchant,
+                    amount = parsed.amount,
+                    currency = parsed.currency,
+                    category = parsed.category,
+                    dateStr = parsed.dateStr,
+                    isRecurring = parsed.isRecurring,
+                    billingCycle = parsed.billingCycle,
+                    nextDueDate = parsed.nextDueDate,
+                    notes = parsed.notes
+                )
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    billDao.upsertBill(bill)
+                    syncManager.pushBillItemToCloud(bill)
+                }
+            }.onFailure { err ->
+                _billError.value = err.message ?: "Failed to analyze bill."
+            }
+        }
+    }
+
+    fun deleteBillItem(id: String) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            billDao.deleteBill(id)
+            syncManager.deleteBillItemFromCloud(id)
         }
     }
 

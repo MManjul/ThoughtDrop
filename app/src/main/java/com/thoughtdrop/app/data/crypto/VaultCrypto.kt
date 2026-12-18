@@ -69,4 +69,23 @@ object VaultCrypto {
         val rnd = SecureRandom()
         return (0 until length).map { chars[rnd.nextInt(chars.length)] }.joinToString("")
     }
+
+    fun generateRecoveryCode(): String {
+        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rnd = SecureRandom()
+        val raw = (0 until 12).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+        return "TD-${raw.substring(0, 4)}-${raw.substring(4, 8)}-${raw.substring(8, 12)}"
+    }
+
+    fun createRecoveryBlob(pin: String, recoveryCode: String, saltBase64: String): String {
+        val normalized = recoveryCode.trim().uppercase()
+        val recoveryKey = deriveVaultKey(normalized, saltBase64)
+        return encryptVaultText(pin, recoveryKey)
+    }
+
+    fun recoverPinFromBlob(recoveryCode: String, saltBase64: String, recoveryBlob: String): String {
+        val normalized = recoveryCode.trim().uppercase()
+        val recoveryKey = deriveVaultKey(normalized, saltBase64)
+        return decryptVaultText(recoveryBlob, recoveryKey)
+    }
 }

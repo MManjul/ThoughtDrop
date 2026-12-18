@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="css/style.css?v=20261211">
+  <link rel="stylesheet" href="css/style.css?v=20261218">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/icon.png">
   <link rel="apple-touch-icon" href="assets/icon-round.png">
@@ -58,6 +58,9 @@
       <button class="section-tab-btn" data-section="vault" id="tab-vault-btn">
         <span>🔐 Vault</span>
         <span class="section-tab-count" id="tab-count-vault">(0)</span>
+      </button>
+      <button class="section-tab-btn" data-section="bills" id="tab-bills-btn">
+        <span>💸 Bills</span>
       </button>
     </div>
 
@@ -166,6 +169,9 @@
     <section id="vault-section" class="health-section" style="display: none;">
       <div id="vault-dashboard-root"></div>
     </section>
+
+    <!-- SECTION 5: BILLS, SUBSCRIPTIONS & RECEIPTS -->
+    <section id="bills-section" class="health-section" style="display: none;"></section>
   </div>
 
   <!-- 6. THE EXACT FLOATING STUDIO DOCK RESTORED (Anchored Bottom Center) -->
@@ -466,6 +472,15 @@
           <input type="password" id="add-groq-key-input" class="glass-input" placeholder="Add Groq key (gsk_...)">
           <button class="btn-glass" id="add-groq-key-btn" style="flex-shrink: 0;">+ Add Groq</button>
         </div>
+
+        <!-- Section: Full Data Backup -->
+        <div style="margin: 18px 0 8px 0; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08);">
+          <span style="font-family: var(--font-mono); font-size: 10.5px; color: #34d399; font-weight: 700; letter-spacing: 0.8px;">💾 DATA BACKUP &amp; PORTABILITY</span>
+          <p style="font-size: 11.5px; color: var(--text-muted); margin: 4px 0 8px 0;">
+            Download a full JSON backup of your notes, health history, bills, and encrypted vault (cards &amp; passwords remain AES-256 encrypted).
+          </p>
+          <button class="btn-glass" id="export-backup-btn" type="button" style="width: 100%;">💾 Export Full Backup (JSON)</button>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -475,6 +490,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/app.js?v=20261211"></script>
+  <script type="module" src="js/app.js?v=20261218"></script>
 </body>
 </html>

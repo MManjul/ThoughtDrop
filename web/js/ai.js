@@ -802,3 +802,166 @@ Return ONLY JSON:
   }
   throw lastError || new Error("Failed to generate health report.");
 }
+
+/**
+ * Ask Health AI a question using a compact, token-light summary of logged health entries.
+ * Respects the user's preferred Indian language & translation mode.
+ */
+export async function answerHealthQuestion({ question, healthContext }) {
+  let pool = getGeminiKeys();
+  if (pool.length === 0) {
+    throw new Error("No Gemini API keys found. Add a Gemini key in Settings (⚙).");
+  }
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
+  }
+
+  const prompt = `
+You are a clear, supportive personal health assistant answering the user's question based ONLY on their logged health history below.
+${getLanguageInstruction()}
+Do NOT invent numbers or diagnoses. Keep the answer concise, warm, and easy to understand when spoken aloud (2-4 sentences).
+
+User's Health History (compact):
+${healthContext}
+
+User's Question:
+${question}
+
+Return ONLY JSON:
+{
+  "answer": "Clear 2-4 sentence answer in the requested language",
+  "speakableText": "Natural, conversational version without markdown/emojis suitable for text-to-speech"
+}`.trim();
+
+  const requestBody = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.25,
+      responseMimeType: "application/json"
+    }
+  };
+
+  let lastError = null;
+  for (const entry of pool) {
+    if (entry.isExhausted) continue;
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          lastError = new Error(errData.error?.message || `HTTP ${response.status}`);
+          continue;
+        }
+        const data = await response.json();
+        const usage = data.usageMetadata || {};
+        recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
+
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = extractAndParseJson(rawText);
+        return {
+          answer: parsed.answer || '',
+          speakableText: parsed.speakableText || parsed.answer || ''
+        };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+  throw lastError || new Error("Failed to answer health question.");
+}
+
+/**
+ * Analyze a receipt photo/PDF or quick expense/subscription text with Gemini.
+ */
+export async function analyzeBillDocument({ files = [], textInput = '' }) {
+  let pool = getGeminiKeys();
+  if (pool.length === 0) {
+    throw new Error("No Gemini API keys found. Add a Gemini key in Settings (⚙).");
+  }
+  if (pool.every(k => k.isExhausted)) {
+    resetExhaustedKeys('gemini');
+    pool = getGeminiKeys();
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const prompt = `
+You are an accurate personal finance & receipt parser.
+Extract the bill, receipt, or subscription details from the attached image/PDF and/or user text.
+Today's date is ${todayIso}. Use the actual bill/receipt date if shown, otherwise ${todayIso}.
+${textInput ? `User note/text: ${textInput}` : ''}
+
+Return ONLY JSON:
+{
+  "merchant": "Merchant or service name (e.g. Netflix, BigBasket, Airtel)",
+  "amount": 0.0,
+  "currency": "INR",
+  "category": "Subscriptions | Utilities | Groceries | Dining | Health | Shopping | Travel | Other",
+  "dateStr": "YYYY-MM-DD",
+  "isRecurring": false,
+  "billingCycle": "none | monthly | yearly | weekly",
+  "nextDueDate": "YYYY-MM-DD or empty string if one-time",
+  "notes": "Short 1-line summary of items or plan"
+}`.trim();
+
+  const parts = [{ text: prompt }];
+  for (const f of files) {
+    if (f?.base64 && f?.mimeType) {
+      parts.push({ inlineData: { mimeType: f.mimeType, data: f.base64 } });
+    }
+  }
+
+  const requestBody = {
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json"
+    }
+  };
+
+  let lastError = null;
+  for (const entry of pool) {
+    if (entry.isExhausted) continue;
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${entry.key}`;
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody)
+        });
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          lastError = new Error(errData.error?.message || `HTTP ${response.status}`);
+          continue;
+        }
+        const data = await response.json();
+        const usage = data.usageMetadata || {};
+        recordKeyUsage('gemini', entry.id, usage.promptTokenCount || 0, usage.candidatesTokenCount || 0, usage.totalTokenCount || 0);
+
+        const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+        const parsed = extractAndParseJson(rawText);
+        const validCats = ['Subscriptions', 'Utilities', 'Groceries', 'Dining', 'Health', 'Shopping', 'Travel', 'Other'];
+        return {
+          merchant: parsed.merchant || 'Expense',
+          amount: Number(parsed.amount) || 0,
+          currency: parsed.currency || 'INR',
+          category: validCats.includes(parsed.category) ? parsed.category : 'Other',
+          dateStr: parsed.dateStr || todayIso,
+          isRecurring: Boolean(parsed.isRecurring),
+          billingCycle: ['monthly', 'yearly', 'weekly'].includes(parsed.billingCycle) ? parsed.billingCycle : 'none',
+          nextDueDate: parsed.nextDueDate || '',
+          notes: parsed.notes || ''
+        };
+      } catch (err) {
+        lastError = err;
+      }
+    }
+  }
+  throw lastError || new Error("Failed to analyze bill/receipt.");
+}

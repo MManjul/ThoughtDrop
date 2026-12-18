@@ -4,12 +4,13 @@
  */
 
 import { initAuth, loginWithGoogle, authorizeGoogleCalendar, logout, getCurrentUser, onUserChanged } from './auth.js';
-import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore } from './db.js';
+import { initDb, saveNote, deleteNote, togglePinNote, onNotesChanged, saveAiKeysToFirestore, exportAllDataJson } from './db.js';
 import { refineTextWithAI, refineAudioWithAI, batchReclassifyNotes, getGeminiKeys, getGroqKeys, getSelectedModel, getSelectedEngine, getPreferredLanguage, getOutputLanguageMode, calculateEstimatedCost, resetTokenStats } from './ai.js';
 import { syncEventToGoogleCalendar, buildGoogleCalendarUrl, getStoredCalendarToken } from './calendar.js';
 import { exportNotePdf } from './pdf.js';
 import { initHealthModule } from './health.js';
 import { initVaultModule } from './vault.js';
+import { initBillsModule, renderBillsDashboard } from './bills.js';
 
 let allNotes = [];
 let activeSection = 'notes'; // 'notes' | 'dates' | 'health' | 'vault'
@@ -36,6 +37,7 @@ function initApp() {
   initAuth();
   initHealthModule();
   initVaultModule();
+  initBillsModule();
 
   onUserChanged((user) => {
     updateAuthUI(user);
@@ -117,6 +119,18 @@ function setupEventListeners() {
   document.getElementById('save-settings-btn')?.addEventListener('click', saveSettings);
   document.getElementById('add-gemini-key-btn')?.addEventListener('click', () => window.addGeminiKeyFromInput?.());
   document.getElementById('add-groq-key-btn')?.addEventListener('click', () => window.addGroqKeyFromInput?.());
+  document.getElementById('export-backup-btn')?.addEventListener('click', () => {
+    const json = exportAllDataJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `thoughtdrop-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
 
   // Search Capsule Input
   document.getElementById('search-input')?.addEventListener('input', (e) => {
@@ -632,7 +646,7 @@ async function maybeRunOneTimeSmartReorg(notes) {
 }
 
 export function switchTopSection(section) {
-  activeSection = (section === 'dates' || section === 'health' || section === 'vault') ? section : 'notes';
+  activeSection = (section === 'dates' || section === 'health' || section === 'vault' || section === 'bills') ? section : 'notes';
   document.querySelectorAll('.section-tab-btn').forEach(b => {
     b.classList.toggle('active', b.dataset.section === activeSection);
   });
@@ -682,23 +696,35 @@ function renderNotesGrid() {
 
   const healthSection = document.getElementById('health-section');
   const vaultSection = document.getElementById('vault-section');
+  const billsSection = document.getElementById('bills-section');
 
-  if (activeSection === 'vault') {
+  if (activeSection === 'bills') {
     if (notesContainer) notesContainer.style.display = 'none';
     if (datesSection) datesSection.style.display = 'none';
     if (healthSection) healthSection.style.display = 'none';
+    if (vaultSection) vaultSection.style.display = 'none';
+    if (billsSection) billsSection.style.display = 'block';
+    renderBillsDashboard();
+    return;
+  } else if (activeSection === 'vault') {
+    if (notesContainer) notesContainer.style.display = 'none';
+    if (datesSection) datesSection.style.display = 'none';
+    if (healthSection) healthSection.style.display = 'none';
+    if (billsSection) billsSection.style.display = 'none';
     if (vaultSection) vaultSection.style.display = 'block';
     return;
   } else if (activeSection === 'health') {
     if (notesContainer) notesContainer.style.display = 'none';
     if (datesSection) datesSection.style.display = 'none';
     if (vaultSection) vaultSection.style.display = 'none';
+    if (billsSection) billsSection.style.display = 'none';
     if (healthSection) healthSection.style.display = 'block';
     return;
   } else if (activeSection === 'dates') {
     if (notesContainer) notesContainer.style.display = 'none';
     if (healthSection) healthSection.style.display = 'none';
     if (vaultSection) vaultSection.style.display = 'none';
+    if (billsSection) billsSection.style.display = 'none';
     if (datesSection) datesSection.style.display = 'flex';
     renderImportantDatesSection();
     return;
@@ -707,6 +733,7 @@ function renderNotesGrid() {
     if (datesSection) datesSection.style.display = 'none';
     if (healthSection) healthSection.style.display = 'none';
     if (vaultSection) vaultSection.style.display = 'none';
+    if (billsSection) billsSection.style.display = 'none';
   }
 
   // Filter regular notes only

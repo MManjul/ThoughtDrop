@@ -100,3 +100,22 @@ export function generateStrongPassword(length = 16) {
   }
   return out;
 }
+
+export function generateRecoveryCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const arr = crypto.getRandomValues(new Uint8Array(12));
+  const raw = Array.from(arr, b => alphabet[b % alphabet.length]).join('');
+  return `TD-${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`;
+}
+
+export async function createRecoveryBlob(pin, recoveryCode, saltBase64) {
+  const normalized = String(recoveryCode || '').trim().toUpperCase();
+  const recoveryKey = await deriveVaultKey(normalized, saltBase64);
+  return encryptVaultText(String(pin), recoveryKey);
+}
+
+export async function recoverPinFromBlob(recoveryCode, saltBase64, recoveryBlob) {
+  const normalized = String(recoveryCode || '').trim().toUpperCase();
+  const recoveryKey = await deriveVaultKey(normalized, saltBase64);
+  return decryptVaultText(recoveryBlob, recoveryKey);
+}

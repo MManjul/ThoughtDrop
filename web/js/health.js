@@ -7,7 +7,7 @@
  * - Multimodal PDF & Photo Analyzer + Date-by-Date Timeline + Doctor Call Brief
  */
 
-import { analyzeHealthDocument, generateHealthRangeReport } from './ai.js';
+import { analyzeHealthDocument, generateHealthRangeReport, answerHealthQuestion, getPreferredLanguage } from './ai.js';
 import { exportHealthReportPdf } from './pdf.js';
 import {
   saveHealthEntry,
@@ -27,6 +27,69 @@ let reportStart = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10
 let reportEnd = new Date().toISOString().slice(0, 10);
 let reportLoading = false;
 let reportResult = null; // { startDate, endDate, stats, narrative, entries }
+let askQuestionText = '';
+let askLoading = false;
+let askResult = null; // { question, answer, speakableText }
+let isSpeakingAnswer = false;
+let isListeningQuestion = false;
+
+const SPEECH_LOCALE_MAP = {
+  auto: 'en-IN', en: 'en-IN', hi: 'hi-IN', ta: 'ta-IN', te: 'te-IN',
+  kn: 'kn-IN', ml: 'ml-IN', mr: 'mr-IN', bn: 'bn-IN', gu: 'gu-IN', pa: 'pa-IN'
+};
+
+function stopHealthSpeech() {
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+  } catch (_) {}
+  isSpeakingAnswer = false;
+}
+
+function speakHealthAnswer(text) {
+  if (!text || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    const pref = getPreferredLanguage();
+    utter.lang = SPEECH_LOCALE_MAP[pref] || 'en-IN';
+    utter.rate = 0.98;
+    utter.onend = () => {
+      isSpeakingAnswer = false;
+      const btn = document.getElementById('health-speak-toggle-btn');
+      if (btn) btn.textContent = '🔊 Speak Answer';
+    };
+    utter.onerror = () => {
+      isSpeakingAnswer = false;
+    };
+    isSpeakingAnswer = true;
+    window.speechSynthesis.speak(utter);
+  } catch (_) {
+    isSpeakingAnswer = false;
+  }
+}
+
+function buildCompactHealthContext(entries) {
+  if (!entries || entries.length === 0) return 'No health records logged yet.';
+  const sorted = [...entries].sort((a, b) => (b.recordedAt || 0) - (a.recordedAt || 0));
+  const lines = sorted.slice(0, 25).map(e => {
+    const parts = [`${e.dateStr || ''} [${e.entryType || 'vitals'}] ${e.title || ''}`];
+    if (e.fastingMgDl) parts.push(`Fasting:${e.fastingMgDl}`);
+    if (e.ppMgDl) parts.push(`PP:${e.ppMgDl}`);
+    if (e.sugarMgDl && !e.fastingMgDl && !e.ppMgDl) parts.push(`Sugar:${e.sugarMgDl}(${e.sugarContext || ''})`);
+    if (e.hba1c) parts.push(`HbA1c:${e.hba1c}%`);
+    if (e.systolic && e.diastolic) parts.push(`BP:${e.systolic}/${e.diastolic}`);
+    if (e.pulse) parts.push(`Pulse:${e.pulse}`);
+    if (Array.isArray(e.biomarkers) && e.biomarkers.length > 0) {
+      parts.push('Labs:' + e.biomarkers.slice(0, 6).map(b => `${b.name}=${b.value}${b.unit || ''}(${b.status || ''})`).join(', '));
+    }
+    if (Array.isArray(e.medicines) && e.medicines.length > 0) {
+      parts.push('Meds:' + e.medicines.slice(0, 6).map(m => `${m.name} ${m.dosage || ''} ${m.frequency || ''}`).join(', '));
+    }
+    if (e.summary) parts.push(`Note:${e.summary.slice(0, 90)}`);
+    return parts.join(' | ');
+  });
+  return lines.join('\n');
+}
 
 function esc(str) {
   return String(str || '')
@@ -433,6 +496,39 @@ function renderHealthDashboard() {
     </div>
 
     ${reportOpen ? renderHealthReportPanel() : ''}
+
+    <div class="health-capture-card" style="border-color: rgba(167,139,250,0.32); background: rgba(139,92,246,0.06);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+        <span style="font-size:12.5px; font-weight:700; color:#ddd6fe;">🤖 Ask Health AI (Voice or Text + Spoken Reply)</span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="health-filter-pill" data-ask-chip="How is my sugar trending recently?">Sugar trend</button>
+          <button type="button" class="health-filter-pill" data-ask-chip="Summarize my latest lab report">Latest labs</button>
+          <button type="button" class="health-filter-pill" data-ask-chip="What medicines am I currently taking?">My medicines</button>
+        </div>
+      </div>
+      <div class="health-capture-controls">
+        <button type="button" class="health-upload-btn" id="health-ask-mic-btn" title="Ask by voice">
+          ${isListeningQuestion ? '🔴 Listening…' : '🎙️ Speak'}
+        </button>
+        <input type="text" id="health-ask-input" class="health-quick-input"
+          value="${esc(askQuestionText)}"
+          placeholder="Ask anything about your sugar, BP, labs, or medicines..." autocomplete="off">
+        <button type="button" class="tap-orb-btn" id="health-ask-btn" style="padding: 10px 16px; font-size: 12.5px;" ${askLoading ? 'disabled' : ''}>
+          ${askLoading ? '⏳ Thinking…' : '✨ Ask AI'}
+        </button>
+      </div>
+      ${askResult ? `
+        <div style="margin-top:10px; padding:12px; border-radius:12px; background:rgba(15,23,42,0.55); border:1px solid rgba(167,139,250,0.28);">
+          <div style="font-size:13px; line-height:1.5; color:#f1f5f9;">${esc(askResult.answer)}</div>
+          <div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
+            <button type="button" class="health-upload-btn" id="health-speak-toggle-btn" style="padding:6px 12px; font-size:12px;">
+              ${isSpeakingAnswer ? '⏹ Stop Voice' : '🔊 Speak Answer'}
+            </button>
+            <button type="button" class="health-filter-pill" id="health-ask-clear-btn">Dismiss</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
 
     <div class="health-capture-card">
       <input type="file" id="health-file-input" accept="image/*,application/pdf,.pdf" multiple style="display:none;">
@@ -841,6 +937,96 @@ function bindHealthDomEvents() {
         await deleteHealthEntry(id);
       }
     });
+  });
+
+  // Ask Health AI handlers
+  const runAskHealthAi = async (qText) => {
+    const q = (qText || '').trim();
+    if (!q) return;
+    askQuestionText = q;
+    askLoading = true;
+    stopHealthSpeech();
+    renderHealthDashboard();
+    try {
+      const healthContext = buildCompactHealthContext(allHealthEntries);
+      const res = await answerHealthQuestion({ question: q, healthContext });
+      askResult = { question: q, answer: res.answer, speakableText: res.speakableText };
+      askLoading = false;
+      renderHealthDashboard();
+      speakHealthAnswer(res.speakableText || res.answer);
+      const btn = document.getElementById('health-speak-toggle-btn');
+      if (btn) btn.textContent = '⏹ Stop Voice';
+    } catch (err) {
+      askLoading = false;
+      alert(`Ask Health AI failed: ${err.message}`);
+      renderHealthDashboard();
+    }
+  };
+
+  document.getElementById('health-ask-btn')?.addEventListener('click', () => {
+    const val = document.getElementById('health-ask-input')?.value || '';
+    runAskHealthAi(val);
+  });
+
+  document.getElementById('health-ask-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runAskHealthAi(e.target.value);
+    }
+  });
+
+  document.querySelectorAll('[data-ask-chip]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      runAskHealthAi(btn.dataset.askChip);
+    });
+  });
+
+  document.getElementById('health-speak-toggle-btn')?.addEventListener('click', () => {
+    if (isSpeakingAnswer) {
+      stopHealthSpeech();
+      renderHealthDashboard();
+    } else if (askResult) {
+      speakHealthAnswer(askResult.speakableText || askResult.answer);
+      renderHealthDashboard();
+    }
+  });
+
+  document.getElementById('health-ask-clear-btn')?.addEventListener('click', () => {
+    stopHealthSpeech();
+    askResult = null;
+    renderHealthDashboard();
+  });
+
+  document.getElementById('health-ask-mic-btn')?.addEventListener('click', () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert('Voice recognition is not supported in this browser. Type your question instead.');
+      return;
+    }
+    const rec = new SpeechRec();
+    const pref = getPreferredLanguage();
+    rec.lang = SPEECH_LOCALE_MAP[pref] || 'en-IN';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    isListeningQuestion = true;
+    renderHealthDashboard();
+    rec.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript || '';
+      isListeningQuestion = false;
+      if (transcript) {
+        runAskHealthAi(transcript);
+      } else {
+        renderHealthDashboard();
+      }
+    };
+    rec.onerror = () => {
+      isListeningQuestion = false;
+      renderHealthDashboard();
+    };
+    rec.onend = () => {
+      isListeningQuestion = false;
+    };
+    rec.start();
   });
 }
 

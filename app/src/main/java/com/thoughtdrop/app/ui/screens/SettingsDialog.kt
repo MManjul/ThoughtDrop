@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -67,6 +68,8 @@ fun SettingsDialog(
     syncManager: FirebaseSyncManager = FirebaseSyncManager.getInstance(),
     onSignInGoogle: ((android.content.Context, (Boolean, String?) -> Unit) -> Unit)? = null,
     onSignOutGoogle: (() -> Unit)? = null,
+    onExportBackup: (() -> String)? = null,
+    onBeforeExternalPicker: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1154,6 +1157,61 @@ fun SettingsDialog(
                                     uncheckedTrackColor = Color(0xFF1F2923)
                                 )
                             )
+                        }
+                    }
+
+                    // -----------------------------------------------------------------
+                    // SECTION: DATA BACKUP & PORTABILITY
+                    // -----------------------------------------------------------------
+                    if (onExportBackup != null) {
+                        val backupLauncher = rememberLauncherForActivityResult(
+                            contract = ActivityResultContracts.CreateDocument("application/json")
+                        ) { uri ->
+                            if (uri != null) {
+                                try {
+                                    val json = onExportBackup()
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        out.write(json.toByteArray(Charsets.UTF_8))
+                                    }
+                                    Toast.makeText(context, "Backup exported successfully!", Toast.LENGTH_SHORT).show()
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Backup failed: ${e.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+
+                        SectionHeader(
+                            title = "DATA BACKUP & PORTABILITY",
+                            subtitle = "Export notes, health history, bills & encrypted vault"
+                        )
+
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = cardBackground,
+                            border = BorderStroke(1.dp, Color(0x3334D399)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onBeforeExternalPicker()
+                                    val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                    backupLauncher.launch("thoughtdrop-backup-$today.json")
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text("💾", fontSize = 22.sp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Export Full Backup (JSON)", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    Text(
+                                        "Save a portable JSON copy to Downloads or Drive. Vault cards & passwords stay AES-256 encrypted.",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF9CA3AF)
+                                    )
+                                }
+                            }
                         }
                     }
 

@@ -1,10 +1,14 @@
 package com.thoughtdrop.app.ui.screens
 
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,8 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -179,6 +186,72 @@ fun LazyListScope.healthDashboardSection(
         val pendingAttachments by viewModel.pendingHealthAttachments.collectAsState()
         val healthReport by viewModel.healthReport.collectAsState()
         val healthReportLoading by viewModel.healthReportLoading.collectAsState()
+        val healthAskLoading by viewModel.healthAskLoading.collectAsState()
+        val healthAskResult by viewModel.healthAskResult.collectAsState()
+        var askQuestionText by remember { mutableStateOf("") }
+        var isTtsReady by remember { mutableStateOf(false) }
+        var isSpeaking by remember { mutableStateOf(false) }
+        var ttsRef by remember { mutableStateOf<TextToSpeech?>(null) }
+
+        DisposableEffect(context) {
+            var engine: TextToSpeech? = null
+            engine = TextToSpeech(context) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    val code = viewModel.getPreferredLanguageCode()
+                    val locale = when (code) {
+                        "hi" -> java.util.Locale("hi", "IN")
+                        "ta" -> java.util.Locale("ta", "IN")
+                        "te" -> java.util.Locale("te", "IN")
+                        "kn" -> java.util.Locale("kn", "IN")
+                        "ml" -> java.util.Locale("ml", "IN")
+                        "mr" -> java.util.Locale("mr", "IN")
+                        "bn" -> java.util.Locale("bn", "IN")
+                        "gu" -> java.util.Locale("gu", "IN")
+                        "pa" -> java.util.Locale("pa", "IN")
+                        else -> java.util.Locale("en", "IN")
+                    }
+                    engine?.language = locale
+                    engine?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) { isSpeaking = true }
+                        override fun onDone(utteranceId: String?) { isSpeaking = false }
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) { isSpeaking = false }
+                    })
+                    isTtsReady = true
+                }
+            }
+            ttsRef = engine
+            onDispose {
+                engine?.stop()
+                engine?.shutdown()
+            }
+        }
+
+        fun speakText(text: String) {
+            val engine = ttsRef ?: return
+            if (!isTtsReady || text.isBlank()) return
+            isSpeaking = true
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "health_ask_${System.currentTimeMillis()}")
+        }
+
+        LaunchedEffect(healthAskResult) {
+            val res = healthAskResult
+            if (res != null && isTtsReady) {
+                speakText(res.speakableText.ifBlank { res.answer })
+            }
+        }
+
+        val voiceAskLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+                if (!spoken.isNullOrBlank()) {
+                    askQuestionText = spoken
+                    viewModel.askHealthQuestion(spoken)
+                }
+            }
+        }
 
         val docPicker = rememberLauncherForActivityResult(
             contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -307,6 +380,157 @@ fun LazyListScope.healthDashboardSection(
                     },
                     onClose = { showReportPanel = false }
                 )
+            }
+
+            // Ask Health AI + Spoken Reply
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0x188B5CF6),
+                border = BorderStroke(1.dp, Color(0x4DA78BFA)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "🤖 Ask Health AI (Voice or Text + Spoken Reply)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFDDD6FE)
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "How is my sugar trending?" to "Sugar trend",
+                            "Summarize my latest lab report" to "Latest labs",
+                            "What medicines am I taking?" to "My medicines"
+                        ).forEach { (promptQ, chipLabel) ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = Color(0x28A78BFA),
+                                border = BorderStroke(1.dp, Color(0x44A78BFA)),
+                                modifier = Modifier.clickable {
+                                    askQuestionText = promptQ
+                                    viewModel.askHealthQuestion(promptQ)
+                                }
+                            ) {
+                                Text(
+                                    chipLabel,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFE9D5FF),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0x33A78BFA),
+                            modifier = Modifier.clickable {
+                                try {
+                                    viewModel.suppressNextBackgroundLock = true
+                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Ask about your health...")
+                                    }
+                                    voiceAskLauncher.launch(intent)
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, "Voice input unavailable on this device", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        ) {
+                            Icon(
+                                Icons.Rounded.Mic,
+                                contentDescription = "Ask by Voice",
+                                tint = Color(0xFFDDD6FE),
+                                modifier = Modifier.padding(10.dp).size(20.dp)
+                            )
+                        }
+                        OutlinedTextField(
+                            value = askQuestionText,
+                            onValueChange = { askQuestionText = it },
+                            placeholder = { Text("Ask sugar, BP, labs, or meds...", fontSize = 12.sp, color = TextSecondary) },
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = HealthViolet,
+                                unfocusedBorderColor = CardBorder
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { viewModel.askHealthQuestion(askQuestionText) },
+                            enabled = !healthAskLoading && askQuestionText.isNotBlank(),
+                            colors = ButtonDefaults.buttonColors(containerColor = HealthViolet),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(if (healthAskLoading) "..." else "Ask", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                        }
+                    }
+
+                    if (healthAskResult != null) {
+                        val ans = healthAskResult!!
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0x880F172A),
+                            border = BorderStroke(1.dp, Color(0x44A78BFA)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(ans.answer, fontSize = 12.5.sp, color = TextPrimary, lineHeight = 18.sp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = Color(0x33A78BFA),
+                                        modifier = Modifier.clickable {
+                                            if (isSpeaking) {
+                                                ttsRef?.stop()
+                                                isSpeaking = false
+                                            } else {
+                                                speakText(ans.speakableText.ifBlank { ans.answer })
+                                            }
+                                        }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                                contentDescription = null,
+                                                tint = Color(0xFFDDD6FE),
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                            Text(
+                                                if (isSpeaking) "Stop" else "Speak",
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFDDD6FE)
+                                            )
+                                        }
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            ttsRef?.stop()
+                                            isSpeaking = false
+                                            viewModel.clearHealthAskResult()
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("Dismiss", fontSize = 11.5.sp, color = TextSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             // Capture Card

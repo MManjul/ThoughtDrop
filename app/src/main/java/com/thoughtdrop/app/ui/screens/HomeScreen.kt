@@ -99,6 +99,9 @@ fun HomeScreen(
     val showVaultPinDialog by viewModel.showVaultPinDialog.collectAsState()
     val decryptedCards by viewModel.decryptedCards.collectAsState()
     val decryptedPasswords by viewModel.decryptedPasswords.collectAsState()
+    val billItems by viewModel.billItems.collectAsState()
+    val billAnalyzing by viewModel.billAnalyzing.collectAsState()
+    val billError by viewModel.billError.collectAsState()
     val isDeviceLockEnabled by viewModel.isDeviceLockEnabled.collectAsState()
     val isAppUnlocked by viewModel.isAppUnlocked.collectAsState()
     val categories by viewModel.categories.collectAsState()
@@ -499,15 +502,14 @@ fun HomeScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                                 .padding(4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (activeSection == 0) accentAmber else Color.Transparent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { activeSection = 0 }
+                                modifier = Modifier.clickable { activeSection = 0 }
                             ) {
                                 Text(
                                     text = "📝 Notes (${regularNotes.size})",
@@ -515,15 +517,13 @@ fun HomeScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 0) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 9.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                 )
                             }
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (activeSection == 1) accentAmber else Color.Transparent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { activeSection = 1 }
+                                modifier = Modifier.clickable { activeSection = 1 }
                             ) {
                                 Text(
                                     text = "📅 Dates ($datesCount)",
@@ -531,15 +531,13 @@ fun HomeScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 1) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 9.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                 )
                             }
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (activeSection == 2) accentAmber else Color.Transparent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { activeSection = 2 }
+                                modifier = Modifier.clickable { activeSection = 2 }
                             ) {
                                 Text(
                                     text = "🩺 Health (${healthEntries.size})",
@@ -547,15 +545,13 @@ fun HomeScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 2) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 9.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                 )
                             }
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = if (activeSection == 3) accentAmber else Color.Transparent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { activeSection = 3 }
+                                modifier = Modifier.clickable { activeSection = 3 }
                             ) {
                                 Text(
                                     text = "🔐 Vault (${vaultItems.size})",
@@ -563,7 +559,21 @@ fun HomeScreen(
                                     fontWeight = FontWeight.ExtraBold,
                                     color = if (activeSection == 3) Color.Black else TextSecondary,
                                     textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 9.dp)
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (activeSection == 4) accentAmber else Color.Transparent,
+                                modifier = Modifier.clickable { activeSection = 4 }
+                            ) {
+                                Text(
+                                    text = "💸 Bills (${billItems.size})",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = if (activeSection == 4) Color.Black else TextSecondary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                 )
                             }
                         }
@@ -1002,6 +1012,14 @@ fun HomeScreen(
                         decryptedPasswords = decryptedPasswords,
                         accentAmber = accentAmber
                     )
+                } else if (activeSection == 4) {
+                    billsDashboardSection(
+                        viewModel = viewModel,
+                        bills = billItems,
+                        isAnalyzing = billAnalyzing,
+                        errorMsg = billError,
+                        accentAmber = accentAmber
+                    )
                 }
             }
         }
@@ -1196,6 +1214,8 @@ fun HomeScreen(
                 syncManager = viewModel.syncManager,
                 onSignInGoogle = { ctx, cb -> viewModel.signInWithGoogle(ctx, cb) },
                 onSignOutGoogle = { viewModel.signOutCloud() },
+                onExportBackup = { viewModel.buildFullBackupJson() },
+                onBeforeExternalPicker = { viewModel.suppressNextBackgroundLock = true },
                 onDismiss = { showSettingsDialog = false }
             )
         }

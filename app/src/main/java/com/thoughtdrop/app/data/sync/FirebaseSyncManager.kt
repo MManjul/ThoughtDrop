@@ -11,6 +11,7 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.thoughtdrop.app.data.local.BillItemDao
 import com.thoughtdrop.app.data.local.HealthEntryDao
 import com.thoughtdrop.app.data.local.NoteDao
 import com.thoughtdrop.app.data.local.VaultItemDao
@@ -63,6 +64,7 @@ class FirebaseSyncManager private constructor() {
     private var deletedNotesListener: ListenerRegistration? = null
     private var settingsListener: ListenerRegistration? = null
     private var healthListener: ListenerRegistration? = null
+    private var billListener: ListenerRegistration? = null
     private var vaultListener: ListenerRegistration? = null
     private var vaultMetaListener: ListenerRegistration? = null
     private val gson = Gson()
@@ -98,7 +100,8 @@ class FirebaseSyncManager private constructor() {
         settingsRepo: SettingsRepository,
         scope: CoroutineScope,
         healthDao: HealthEntryDao? = null,
-        vaultDao: VaultItemDao? = null
+        vaultDao: VaultItemDao? = null,
+        billDao: BillItemDao? = null
     ) {
         val user = auth.currentUser ?: return
         stopSync()
@@ -450,8 +453,40 @@ class FirebaseSyncManager private constructor() {
                 if (docSnap != null && docSnap.exists()) {
                     val salt = docSnap.getString("saltBase64")
                     val verifier = docSnap.getString("pinVerifier")
+                    val recoveryBlob = docSnap.getString("recoveryBlob")
                     if (!salt.isNullOrBlank() && !verifier.isNullOrBlank()) {
-                        settingsRepo.saveVaultMeta(salt, verifier)
+                        settingsRepo.saveVaultMeta(salt, verifier, recoveryBlob)
+                    }
+                }
+            }
+
+            if (billDao != null) {
+                val billsRef = firestore.collection("users").document(user.uid).collection("bill_items")
+                billListener = billsRef.addSnapshotListener { snapshot, error ->
+                    if (error != null || snapshot == null) return@addSnapshotListener
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val list = snapshot.documents.mapNotNull { d ->
+                                if (d.getBoolean("isDeleted") == true) return@mapNotNull null
+                                com.thoughtdrop.app.data.model.BillItemEntity(
+                                    id = d.id,
+                                    merchant = d.getString("merchant") ?: "Expense",
+                                    amount = d.getDouble("amount") ?: 0.0,
+                                    currency = d.getString("currency") ?: "INR",
+                                    category = d.getString("category") ?: "Other",
+                                    dateStr = d.getString("dateStr") ?: "",
+                                    isRecurring = d.getBoolean("isRecurring") ?: false,
+                                    billingCycle = d.getString("billingCycle") ?: "none",
+                                    nextDueDate = d.getString("nextDueDate") ?: "",
+                                    notes = d.getString("notes") ?: "",
+                                    createdAt = d.getLong("createdAt") ?: System.currentTimeMillis(),
+                                    updatedAt = d.getLong("updatedAt") ?: System.currentTimeMillis()
+                                )
+                            }
+                            if (list.isNotEmpty()) billDao.upsertBills(list)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error syncing bills", e)
+                        }
                     }
                 }
             }
@@ -471,6 +506,8 @@ class FirebaseSyncManager private constructor() {
         vaultListener = null
         vaultMetaListener?.remove()
         vaultMetaListener = null
+        billListener?.remove()
+        billListener = null
     }
 
     suspend fun pushNoteToCloud(note: NoteEntity) {
@@ -662,7 +699,7 @@ class FirebaseSyncManager private constructor() {
         }
     }
 
-    suspend fun pushVaultMetaToCloud(saltBase64: String, pinVerifier: String) {
+    suspend fun pushVaultMetaToCloud(saltBase64: String, pinVerifier: String, recoveryBlob: String? = null) {
         val user = auth.currentUser ?: return
         try {
             val data = hashMapOf<String, Any>(
@@ -670,6 +707,9 @@ class FirebaseSyncManager private constructor() {
                 "pinVerifier" to pinVerifier,
                 "updatedAt" to System.currentTimeMillis()
             )
+            if (!recoveryBlob.isNullOrBlank()) {
+                data["recoveryBlob"] = recoveryBlob
+            }
             firestore.collection("users").document(user.uid)
                 .collection("settings").document("vault_meta")
                 .set(data, SetOptions.merge()).await()
@@ -708,6 +748,42 @@ class FirebaseSyncManager private constructor() {
                 .delete().await()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to delete vault item from cloud", e)
+        }
+    }
+
+    suspend fun pushBillItemToCloud(bill: com.thoughtdrop.app.data.model.BillItemEntity) {
+        val user = auth.currentUser ?: return
+        try {
+            val data = hashMapOf<String, Any>(
+                "id" to bill.id,
+                "merchant" to bill.merchant,
+                "amount" to bill.amount,
+                "currency" to bill.currency,
+                "category" to bill.category,
+                "dateStr" to bill.dateStr,
+                "isRecurring" to bill.isRecurring,
+                "billingCycle" to bill.billingCycle,
+                "nextDueDate" to bill.nextDueDate,
+                "notes" to bill.notes,
+                "createdAt" to bill.createdAt,
+                "updatedAt" to bill.updatedAt
+            )
+            firestore.collection("users").document(user.uid)
+                .collection("bill_items").document(bill.id)
+                .set(data, SetOptions.merge()).await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to push bill item to cloud", e)
+        }
+    }
+
+    suspend fun deleteBillItemFromCloud(billId: String) {
+        val user = auth.currentUser ?: return
+        try {
+            firestore.collection("users").document(user.uid)
+                .collection("bill_items").document(billId)
+                .delete().await()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to delete bill item from cloud", e)
         }
     }
 }

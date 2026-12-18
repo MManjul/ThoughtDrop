@@ -235,6 +235,7 @@ fun LazyListScope.vaultDashboardSection(
         if (showPinDialog) {
             VaultPinDialog(
                 isSetup = !viewModel.isVaultPinConfigured(),
+                hasRecovery = viewModel.hasVaultRecoveryCode(),
                 errorMsg = pinError,
                 onSubmit = { pin, confirmPin ->
                     val onSuccess = {
@@ -246,9 +247,27 @@ fun LazyListScope.vaultDashboardSection(
                         viewModel.unlockVaultWithPin(pin, onSuccess)
                     }
                 },
+                onRecover = { code, newPin ->
+                    viewModel.recoverVaultWithCode(code, newPin) {
+                        viewModel.runPendingVaultAction()
+                    }
+                },
                 onDismiss = {
                     viewModel.dismissVaultPinDialog()
                 }
+            )
+        }
+
+        val generatedRecoveryCode by viewModel.generatedRecoveryCode.collectAsState()
+        if (!generatedRecoveryCode.isNullOrBlank()) {
+            VaultRecoveryCodeDialog(
+                code = generatedRecoveryCode!!,
+                onCopy = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Vault Recovery Code", generatedRecoveryCode))
+                    Toast.makeText(context, "Recovery code copied!", Toast.LENGTH_SHORT).show()
+                },
+                onDismiss = { viewModel.dismissGeneratedRecoveryCode() }
             )
         }
 
@@ -538,46 +557,89 @@ private fun SmallCopyChip(text: String, highlight: Boolean = false, onClick: () 
 @Composable
 private fun VaultPinDialog(
     isSetup: Boolean,
+    hasRecovery: Boolean,
     errorMsg: String?,
     onSubmit: (String, String) -> Unit,
+    onRecover: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var pin by remember { mutableStateOf("") }
     var confirmPin by remember { mutableStateOf("") }
+    var recoveryMode by remember { mutableStateOf(false) }
+    var recoveryCode by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Color(0xFF0F1815),
         title = {
-            Text(if (isSetup) "🔐 Set Your Vault PIN" else "🔐 Enter Vault PIN", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Text(
+                when {
+                    recoveryMode -> "🔑 Recover Vault with Code"
+                    isSetup -> "🔐 Set Your Vault PIN"
+                    else -> "🔐 Enter Vault PIN"
+                },
+                color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    if (isSetup) "Create a 4–6 digit PIN to encrypt your cards & passwords with AES-256-GCM."
-                    else "Enter your 4–6 digit Vault PIN to reveal sensitive details for 60 seconds.",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
-                    label = { Text("4–6 digit PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (isSetup) {
+                if (recoveryMode) {
+                    Text(
+                        "Enter your one-time Recovery Code (e.g. TD-XXXX-XXXX-XXXX) and choose a new 4–6 digit PIN.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
                     OutlinedTextField(
-                        value = confirmPin,
-                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmPin = it },
-                        label = { Text("Confirm PIN") },
+                        value = recoveryCode,
+                        onValueChange = { recoveryCode = it.uppercase() },
+                        label = { Text("Recovery Code") },
+                        placeholder = { Text("TD-XXXX-XXXX-XXXX") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
+                        label = { Text("New 4–6 digit PIN") },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                } else {
+                    Text(
+                        if (isSetup) "Create a 4–6 digit PIN to encrypt your cards & passwords with AES-256-GCM. You will also get a one-time Recovery Code."
+                        else "Enter your 4–6 digit Vault PIN to reveal sensitive details for 60 seconds.",
+                        fontSize = 12.sp,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = pin,
+                        onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin = it },
+                        label = { Text("4–6 digit PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (isSetup) {
+                        OutlinedTextField(
+                            value = confirmPin,
+                            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) confirmPin = it },
+                            label = { Text("Confirm PIN") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else if (hasRecovery) {
+                        TextButton(
+                            onClick = { recoveryMode = true; pin = "" },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("Forgot PIN? Use Recovery Code", fontSize = 12.sp, color = Color(0xFF93C5FD))
+                        }
+                    }
                 }
                 if (!errorMsg.isNullOrBlank()) {
                     Text(errorMsg, fontSize = 12.sp, color = Color(0xFFFCA5A5))
@@ -586,14 +648,74 @@ private fun VaultPinDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(pin, confirmPin) },
+                onClick = {
+                    if (recoveryMode) onRecover(recoveryCode, pin) else onSubmit(pin, confirmPin)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color.Black)
             ) {
-                Text(if (isSetup) "Set PIN" else "Unlock", fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        recoveryMode -> "Reset PIN & Unlock"
+                        isSetup -> "Set PIN"
+                        else -> "Unlock"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = TextSecondary) }
+            TextButton(onClick = {
+                if (recoveryMode) recoveryMode = false else onDismiss()
+            }) { Text(if (recoveryMode) "Back" else "Cancel", color = TextSecondary) }
+        }
+    )
+}
+
+@Composable
+private fun VaultRecoveryCodeDialog(
+    code: String,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF0F1815),
+        title = {
+            Text("🔑 Save Your Vault Recovery Code", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "If you ever forget your Vault PIN, this code is the ONLY way to recover your cards and passwords. Save it somewhere safe — it is shown only once.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0x2210B981),
+                    border = BorderStroke(1.dp, Color(0x6610B981)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        code,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF6EE7B7),
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B), contentColor = Color.Black)
+            ) {
+                Text("I Saved It", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCopy) { Text("📋 Copy Code", color = Color(0xFF93C5FD)) }
         }
     )
 }

@@ -1041,4 +1041,176 @@ Return ONLY raw JSON:
         }
         Result.failure(lastError ?: IllegalStateException("Failed to generate health report."))
     }
+
+    data class HealthAskResult(
+        val answer: String = "",
+        val speakableText: String = ""
+    )
+
+    suspend fun answerHealthQuestion(
+        question: String,
+        healthContext: String,
+        settingsRepo: SettingsRepository
+    ): Result<HealthAskResult> = withContext(Dispatchers.IO) {
+        val pool = settingsRepo.getAllKeys().filter { !it.isExhausted }
+            .ifEmpty { settingsRepo.getAllKeys() }
+        if (pool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No Gemini API key configured in Settings."))
+        }
+
+        val prompt = """
+You are a clear, supportive personal health assistant answering the user's question based ONLY on their logged health history below.
+${settingsRepo.getLanguageInstruction()}
+Do NOT invent numbers or diagnoses. Keep the answer concise, warm, and easy to understand when spoken aloud (2-4 sentences).
+
+User's Health History (compact):
+$healthContext
+
+User's Question:
+$question
+
+Return ONLY raw JSON:
+{
+  "answer": "Clear 2-4 sentence answer in the requested language",
+  "speakableText": "Natural conversational version without markdown or emojis suitable for text-to-speech"
+}
+        """.trimIndent()
+
+        val payload = mapOf(
+            "contents" to listOf(mapOf("parts" to listOf(mapOf("text" to prompt)))),
+            "generationConfig" to mapOf("temperature" to 0.25, "responseMimeType" to "application/json")
+        )
+
+        var lastError: Exception? = null
+        for (entry in pool) {
+            var shouldTryNextKey = false
+            for (model in listOf("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash")) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                        .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val parsed = client.newCall(request).execute().use { resp ->
+                        val bodyStr = resp.body?.string()
+                        if (!resp.isSuccessful) {
+                            lastError = IllegalStateException("HTTP ${resp.code}")
+                            if (resp.code == 429 || resp.code == 403) shouldTryNextKey = true
+                            return@use null
+                        }
+                        val root = gson.fromJson(bodyStr ?: return@use null, JsonObject::class.java)
+                        val text = root.getAsJsonArray("candidates")
+                            ?.get(0)?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.get(0)?.asJsonObject
+                            ?.get("text")?.asString ?: return@use null
+                        val cleaned = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                        gson.fromJson(cleaned, HealthAskResult::class.java)
+                    }
+                    if (parsed != null) return@withContext Result.success(parsed)
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            if (!shouldTryNextKey) break
+        }
+        Result.failure(lastError ?: IllegalStateException("Failed to answer health question."))
+    }
+
+    data class ParsedBillResult(
+        val merchant: String = "Expense",
+        val amount: Double = 0.0,
+        val currency: String = "INR",
+        val category: String = "Other",
+        val dateStr: String = "",
+        val isRecurring: Boolean = false,
+        val billingCycle: String = "none",
+        val nextDueDate: String = "",
+        val notes: String = ""
+    )
+
+    suspend fun analyzeBillMedia(
+        attachments: List<Pair<ByteArray, String>>,
+        textInput: String,
+        settingsRepo: SettingsRepository
+    ): Result<ParsedBillResult> = withContext(Dispatchers.IO) {
+        val pool = settingsRepo.getAllKeys().filter { !it.isExhausted }
+            .ifEmpty { settingsRepo.getAllKeys() }
+        if (pool.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("No Gemini API key configured in Settings."))
+        }
+
+        val todayIso = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+        val prompt = """
+You are an accurate personal finance & receipt parser.
+Extract the bill, receipt, or subscription details from the attached image/PDF and/or user text.
+Today's date is $todayIso. Use the actual bill/receipt date if shown, otherwise $todayIso.
+${if (textInput.isNotBlank()) "User note/text: $textInput" else ""}
+
+Return ONLY raw JSON:
+{
+  "merchant": "Merchant or service name",
+  "amount": 0.0,
+  "currency": "INR",
+  "category": "Subscriptions | Utilities | Groceries | Dining | Health | Shopping | Travel | Other",
+  "dateStr": "YYYY-MM-DD",
+  "isRecurring": false,
+  "billingCycle": "none | monthly | yearly | weekly",
+  "nextDueDate": "YYYY-MM-DD or empty string",
+  "notes": "Short 1-line summary"
+}
+        """.trimIndent()
+
+        val partsList = mutableListOf<Map<String, Any>>(mapOf("text" to prompt))
+        for ((bytes, mime) in attachments) {
+            val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            partsList.add(mapOf("inline_data" to mapOf("mime_type" to mime, "data" to b64)))
+        }
+
+        val payload = mapOf(
+            "contents" to listOf(mapOf("parts" to partsList)),
+            "generationConfig" to mapOf("temperature" to 0.1, "responseMimeType" to "application/json")
+        )
+
+        var lastError: Exception? = null
+        for (entry in pool) {
+            var shouldTryNextKey = false
+            for (model in listOf("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.8-flash")) {
+                try {
+                    val request = Request.Builder()
+                        .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent?key=${entry.key}")
+                        .post(gson.toJson(payload).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                    val parsed = client.newCall(request).execute().use { resp ->
+                        val bodyStr = resp.body?.string()
+                        if (!resp.isSuccessful) {
+                            lastError = IllegalStateException("HTTP ${resp.code}")
+                            if (resp.code == 429 || resp.code == 403) shouldTryNextKey = true
+                            return@use null
+                        }
+                        val root = gson.fromJson(bodyStr ?: return@use null, JsonObject::class.java)
+                        val text = root.getAsJsonArray("candidates")
+                            ?.get(0)?.asJsonObject
+                            ?.getAsJsonObject("content")
+                            ?.getAsJsonArray("parts")
+                            ?.get(0)?.asJsonObject
+                            ?.get("text")?.asString ?: return@use null
+                        val cleaned = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+                        val res = gson.fromJson(cleaned, ParsedBillResult::class.java)
+                        val validCats = setOf("Subscriptions", "Utilities", "Groceries", "Dining", "Health", "Shopping", "Travel", "Other")
+                        res.copy(
+                            category = if (res.category in validCats) res.category else "Other",
+                            dateStr = res.dateStr.ifBlank { todayIso },
+                            billingCycle = if (res.billingCycle in setOf("monthly", "yearly", "weekly")) res.billingCycle else "none"
+                        )
+                    }
+                    if (parsed != null) return@withContext Result.success(parsed)
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            if (!shouldTryNextKey) break
+        }
+        Result.failure(lastError ?: IllegalStateException("Failed to analyze bill/receipt."))
+    }
 }

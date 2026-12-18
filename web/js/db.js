@@ -30,14 +30,17 @@ let unsubscribeSettings = null;
 let unsubscribeHealth = null;
 let unsubscribeVault = null;
 let unsubscribeVaultMeta = null;
+let unsubscribeBills = null;
 const notesListeners = [];
 const healthListeners = [];
 const vaultListeners = [];
 const vaultMetaListeners = [];
+const billsListeners = [];
 let cachedNotes = [];
 let cachedHealthEntries = [];
 let cachedVaultItems = [];
 let cachedVaultMeta = null;
+let cachedBills = [];
 
 export async function initDb(user) {
   if (unsubscribeFirestore) {
@@ -257,6 +260,19 @@ export async function initDb(user) {
         }
       }, () => {});
 
+      const billsRef = collection(db, 'users', activeUser.uid, 'bill_items');
+      unsubscribeBills = onSnapshot(billsRef, (snapshot) => {
+        cachedBills = snapshot.docs.map(d => ({
+          id: d.id,
+          ...d.data()
+        })).filter(b => !b.isDeleted);
+        cachedBills.sort((a, b) => (b.dateStr || '').localeCompare(a.dateStr || '') || (b.createdAt || 0) - (a.createdAt || 0));
+        saveLocalBills();
+        notifyBillsChanged();
+      }, () => {
+        loadLocalBills();
+      });
+
       return;
     } catch (e) {
       console.warn("Firestore init failed:", e);
@@ -268,6 +284,7 @@ export async function initDb(user) {
   loadLocalHealth();
   loadLocalVault();
   loadLocalVaultMeta();
+  loadLocalBills();
 }
 
 function loadLocalNotes() {
@@ -675,6 +692,97 @@ export async function deleteVaultItem(itemId, user) {
       await deleteDoc(ref);
     } catch (err) {
       console.error("Failed to delete vault item from Firestore:", err);
+    }
+  }
+}
+
+export function exportAllDataJson() {
+  const backup = {
+    app: 'ThoughtDrop',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    notes: cachedNotes || [],
+    healthEntries: cachedHealthEntries || [],
+    vaultMeta: getVaultMeta(),
+    vaultItems: cachedVaultItems || [],
+    bills: cachedBills || []
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+// ==========================================
+// BILLS, SUBSCRIPTIONS & RECEIPTS
+// ==========================================
+
+function loadLocalBills() {
+  try {
+    const raw = localStorage.getItem('thoughtdrop_local_bills');
+    cachedBills = raw ? JSON.parse(raw) : [];
+  } catch (_) {
+    cachedBills = [];
+  }
+  notifyBillsChanged();
+}
+
+function saveLocalBills() {
+  try {
+    localStorage.setItem('thoughtdrop_local_bills', JSON.stringify(cachedBills));
+  } catch (_) {}
+}
+
+function notifyBillsChanged() {
+  billsListeners.forEach(cb => cb([...cachedBills]));
+}
+
+export function onBillsChanged(cb) {
+  billsListeners.push(cb);
+  cb([...cachedBills]);
+}
+
+export async function saveBillItem(bill, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(bill.id || `bill_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+  const payload = {
+    ...bill,
+    id: idStr,
+    createdAt: bill.createdAt || Date.now(),
+    updatedAt: Date.now()
+  };
+
+  const idx = cachedBills.findIndex(b => String(b.id) === idStr);
+  if (idx >= 0) {
+    cachedBills[idx] = payload;
+  } else {
+    cachedBills.unshift(payload);
+  }
+  cachedBills.sort((a, b) => (b.dateStr || '').localeCompare(a.dateStr || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  saveLocalBills();
+  notifyBillsChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'bill_items', idStr);
+      await setDoc(ref, sanitizeForFirestore(payload), { merge: true });
+    } catch (err) {
+      console.error("Failed to sync bill to Firestore:", err);
+    }
+  }
+  return payload;
+}
+
+export async function deleteBillItem(billId, user) {
+  const activeUser = user || getCurrentUser();
+  const idStr = String(billId);
+  cachedBills = cachedBills.filter(b => String(b.id) !== idStr);
+  saveLocalBills();
+  notifyBillsChanged();
+
+  if (activeUser && activeUser.isCloud && db) {
+    try {
+      const ref = doc(db, 'users', activeUser.uid, 'bill_items', idStr);
+      await deleteDoc(ref);
+    } catch (err) {
+      console.error("Failed to delete bill from Firestore:", err);
     }
   }
 }

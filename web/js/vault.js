@@ -12,7 +12,10 @@ import {
   decryptVaultText,
   createPinVerifier,
   verifyPinWithVerifier,
-  generateStrongPassword
+  generateStrongPassword,
+  generateRecoveryCode,
+  createRecoveryBlob,
+  recoverPinFromBlob
 } from './vault-crypto.js';
 import {
   saveVaultItem,
@@ -37,6 +40,8 @@ let vaultSearch = '';
 let pendingPinAction = null; // callback after PIN unlock
 let showPinModal = false;
 let pinErrorMsg = '';
+let pinRecoveryMode = false;
+let generatedRecoveryCode = null;
 let showAddModal = false;
 let addItemType = 'card'; // 'card' | 'password'
 let editingItem = null;
@@ -200,6 +205,7 @@ function renderVaultDashboard() {
     </div>
 
     ${showPinModal ? renderPinModalHtml() : ''}
+    ${generatedRecoveryCode ? renderRecoveryCodeModalHtml() : ''}
     ${showAddModal ? renderAddVaultModalHtml() : ''}
   `;
 
@@ -295,30 +301,78 @@ function renderPasswordTile(item, isUnlocked) {
 
 function renderPinModalHtml() {
   const isSetup = !vaultMeta || !vaultMeta.pinVerifier;
+  const hasRecovery = Boolean(vaultMeta && vaultMeta.recoveryBlob);
   return `
     <div class="modal-overlay active" id="vault-pin-overlay">
-      <div class="modal-card" style="max-width: 380px;">
+      <div class="modal-card" style="max-width: 390px;">
         <div class="modal-header">
-          <h3 style="font-size:16px; font-weight:800;">${isSetup ? '🔐 Set Your Vault PIN' : '🔐 Enter Vault PIN'}</h3>
+          <h3 style="font-size:16px; font-weight:800;">
+            ${pinRecoveryMode ? '🔑 Recover Vault with Code' : (isSetup ? '🔐 Set Your Vault PIN' : '🔐 Enter Vault PIN')}
+          </h3>
           <button class="health-draft-close" id="vault-pin-close">✕</button>
         </div>
         <div class="modal-body">
-          <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
-            ${isSetup
-              ? 'Create a 4–6 digit PIN to encrypt your cards & passwords with AES-256-GCM. Remember this PIN—it is never stored in plain text.'
-              : 'Enter your 4–6 digit Vault PIN to reveal and copy sensitive details for 60 seconds.'}
-          </p>
-          <input type="password" inputmode="numeric" maxlength="6" id="vault-pin-input" class="glass-input"
-            placeholder="Enter 4–6 digit PIN" autocomplete="off" style="text-align:center; font-size:20px; letter-spacing:8px;">
-          ${isSetup ? `
-            <input type="password" inputmode="numeric" maxlength="6" id="vault-pin-confirm" class="glass-input"
-              placeholder="Confirm PIN" autocomplete="off" style="text-align:center; font-size:20px; letter-spacing:8px; margin-top:10px;">
-          ` : ''}
+          ${pinRecoveryMode ? `
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
+              Enter your one-time Recovery Code (e.g. TD-XXXX-XXXX-XXXX) and choose a new 4–6 digit PIN. All existing Vault items will be re-encrypted automatically.
+            </p>
+            <input type="text" id="vault-recovery-code-input" class="glass-input"
+              placeholder="TD-XXXX-XXXX-XXXX" autocomplete="off" style="text-align:center; font-size:15px; letter-spacing:2px; text-transform:uppercase;">
+            <input type="password" inputmode="numeric" maxlength="6" id="vault-recovery-new-pin" class="glass-input"
+              placeholder="New 4–6 digit PIN" autocomplete="off" style="text-align:center; font-size:20px; letter-spacing:8px; margin-top:10px;">
+          ` : `
+            <p style="font-size:12px; color:var(--text-muted); margin-bottom:12px;">
+              ${isSetup
+                ? 'Create a 4–6 digit PIN to encrypt your cards & passwords with AES-256-GCM. You will also receive a one-time Recovery Code.'
+                : 'Enter your 4–6 digit Vault PIN to reveal and copy sensitive details for 60 seconds.'}
+            </p>
+            <input type="password" inputmode="numeric" maxlength="6" id="vault-pin-input" class="glass-input"
+              placeholder="Enter 4–6 digit PIN" autocomplete="off" style="text-align:center; font-size:20px; letter-spacing:8px;">
+            ${isSetup ? `
+              <input type="password" inputmode="numeric" maxlength="6" id="vault-pin-confirm" class="glass-input"
+                placeholder="Confirm PIN" autocomplete="off" style="text-align:center; font-size:20px; letter-spacing:8px; margin-top:10px;">
+            ` : ''}
+            ${!isSetup && hasRecovery ? `
+              <div style="text-align:right; margin-top:8px;">
+                <button type="button" id="vault-forgot-pin-btn" style="background:none; border:none; color:#93c5fd; font-size:12px; cursor:pointer; text-decoration:underline;">
+                  Forgot PIN? Use Recovery Code
+                </button>
+              </div>
+            ` : ''}
+          `}
           ${pinErrorMsg ? `<p style="color:#fca5a5; font-size:12px; margin-top:8px;">${esc(pinErrorMsg)}</p>` : ''}
         </div>
         <div class="modal-footer">
-          <button class="btn-glass" id="vault-pin-cancel">Cancel</button>
-          <button class="btn-amber" id="vault-pin-submit">${isSetup ? 'Set PIN & Unlock' : 'Unlock Vault'}</button>
+          ${pinRecoveryMode
+            ? `<button class="btn-glass" id="vault-recovery-back">Back</button>
+               <button class="btn-amber" id="vault-recovery-submit">Reset PIN &amp; Unlock</button>`
+            : `<button class="btn-glass" id="vault-pin-cancel">Cancel</button>
+               <button class="btn-amber" id="vault-pin-submit">${isSetup ? 'Set PIN & Unlock' : 'Unlock Vault'}</button>`}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderRecoveryCodeModalHtml() {
+  return `
+    <div class="modal-overlay active" id="vault-recovery-show-overlay">
+      <div class="modal-card" style="max-width: 400px;">
+        <div class="modal-header">
+          <h3 style="font-size:16px; font-weight:800;">🔑 Save Your Vault Recovery Code</h3>
+          <button class="health-draft-close" id="vault-rec-show-close">✕</button>
+        </div>
+        <div class="modal-body">
+          <p style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">
+            If you ever forget your Vault PIN, this code is the ONLY way to recover your cards and passwords. Save it somewhere safe — it is shown only once.
+          </p>
+          <div style="padding:14px; border-radius:12px; background:rgba(16,185,129,0.12); border:1px solid rgba(16,185,129,0.4); text-align:center; font-family:monospace; font-size:18px; font-weight:800; letter-spacing:2px; color:#6ee7b7;">
+            ${esc(generatedRecoveryCode)}
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-glass" id="vault-rec-copy-btn">📋 Copy Code</button>
+          <button class="btn-amber" id="vault-rec-done-btn">I Saved It</button>
         </div>
       </div>
     </div>
@@ -481,9 +535,74 @@ function bindVaultEvents() {
   });
 
   // PIN Modal
-  const closePin = () => { showPinModal = false; pendingPinAction = null; pinErrorMsg = ''; renderVaultDashboard(); };
+  const closePin = () => { showPinModal = false; pendingPinAction = null; pinErrorMsg = ''; pinRecoveryMode = false; renderVaultDashboard(); };
   document.getElementById('vault-pin-close')?.addEventListener('click', closePin);
   document.getElementById('vault-pin-cancel')?.addEventListener('click', closePin);
+  document.getElementById('vault-forgot-pin-btn')?.addEventListener('click', () => {
+    pinRecoveryMode = true;
+    pinErrorMsg = '';
+    renderVaultDashboard();
+  });
+  document.getElementById('vault-recovery-back')?.addEventListener('click', () => {
+    pinRecoveryMode = false;
+    pinErrorMsg = '';
+    renderVaultDashboard();
+  });
+
+  document.getElementById('vault-recovery-submit')?.addEventListener('click', async () => {
+    const code = document.getElementById('vault-recovery-code-input')?.value?.trim().toUpperCase() || '';
+    const newPin = document.getElementById('vault-recovery-new-pin')?.value?.trim() || '';
+    if (!code) {
+      pinErrorMsg = 'Enter your recovery code.';
+      renderVaultDashboard();
+      return;
+    }
+    if (!/^\d{4,6}$/.test(newPin)) {
+      pinErrorMsg = 'New PIN must be 4 to 6 digits.';
+      renderVaultDashboard();
+      return;
+    }
+    try {
+      const oldPin = await recoverPinFromBlob(code, vaultMeta.saltBase64, vaultMeta.recoveryBlob);
+      const oldKey = await deriveVaultKey(oldPin, vaultMeta.saltBase64);
+      const newSalt = generateSaltBase64();
+      const newKey = await deriveVaultKey(newPin, newSalt);
+      const newVerifier = await createPinVerifier(newKey);
+      const newRecoveryCode = generateRecoveryCode();
+      const newRecoveryBlob = await createRecoveryBlob(newPin, newRecoveryCode, newSalt);
+
+      for (const item of allVaultItems) {
+        if (!item.encryptedPayload) continue;
+        try {
+          const plain = await decryptVaultText(item.encryptedPayload, oldKey);
+          const reEncrypted = await encryptVaultText(plain, newKey);
+          await saveVaultItem({ ...item, encryptedPayload: reEncrypted, updatedAt: Date.now() });
+        } catch (_) {}
+      }
+
+      vaultMeta = await saveVaultMeta({ saltBase64: newSalt, pinVerifier: newVerifier, recoveryBlob: newRecoveryBlob });
+      showPinModal = false;
+      pinRecoveryMode = false;
+      pinErrorMsg = '';
+      generatedRecoveryCode = newRecoveryCode;
+      await startUnlockedSession(newKey);
+    } catch (_) {
+      pinErrorMsg = 'Invalid recovery code.';
+      renderVaultDashboard();
+    }
+  });
+
+  document.getElementById('vault-rec-copy-btn')?.addEventListener('click', async () => {
+    if (!generatedRecoveryCode) return;
+    try {
+      await navigator.clipboard.writeText(generatedRecoveryCode);
+      const btn = document.getElementById('vault-rec-copy-btn');
+      if (btn) btn.textContent = '✓ Copied!';
+    } catch (_) {}
+  });
+  const closeRecShow = () => { generatedRecoveryCode = null; renderVaultDashboard(); };
+  document.getElementById('vault-rec-show-close')?.addEventListener('click', closeRecShow);
+  document.getElementById('vault-rec-done-btn')?.addEventListener('click', closeRecShow);
 
   document.getElementById('vault-pin-submit')?.addEventListener('click', async () => {
     const pin = document.getElementById('vault-pin-input')?.value?.trim() || '';
@@ -504,9 +623,12 @@ function bindVaultEvents() {
         const saltBase64 = generateSaltBase64();
         const key = await deriveVaultKey(pin, saltBase64);
         const pinVerifier = await createPinVerifier(key);
-        vaultMeta = await saveVaultMeta({ saltBase64, pinVerifier });
+        const recoveryCode = generateRecoveryCode();
+        const recoveryBlob = await createRecoveryBlob(pin, recoveryCode, saltBase64);
+        vaultMeta = await saveVaultMeta({ saltBase64, pinVerifier, recoveryBlob });
         showPinModal = false;
         pinErrorMsg = '';
+        generatedRecoveryCode = recoveryCode;
         await startUnlockedSession(key);
       } else {
         const key = await verifyPinWithVerifier(pin, vaultMeta.saltBase64, vaultMeta.pinVerifier);

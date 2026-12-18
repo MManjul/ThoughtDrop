@@ -437,11 +437,16 @@ class SettingsRepository(context: Context) {
 
     fun getVaultPinVerifier(): String? = prefs.getString(KEY_VAULT_PIN_VERIFIER, null)
 
-    fun saveVaultMeta(saltBase64: String, pinVerifier: String) {
-        prefs.edit()
+    fun getVaultRecoveryBlob(): String? = prefs.getString(KEY_VAULT_RECOVERY_BLOB, null)
+
+    fun saveVaultMeta(saltBase64: String, pinVerifier: String, recoveryBlob: String? = null) {
+        val editor = prefs.edit()
             .putString(KEY_VAULT_SALT, saltBase64)
             .putString(KEY_VAULT_PIN_VERIFIER, pinVerifier)
-            .apply()
+        if (!recoveryBlob.isNullOrBlank()) {
+            editor.putString(KEY_VAULT_RECOVERY_BLOB, recoveryBlob)
+        }
+        editor.apply()
     }
 
     fun setOutputLanguageMode(mode: String) {
@@ -474,6 +479,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_OUTPUT_LANGUAGE_MODE = "output_language_mode"
         private const val KEY_VAULT_SALT = "vault_salt_base64"
         private const val KEY_VAULT_PIN_VERIFIER = "vault_pin_verifier"
+        private const val KEY_VAULT_RECOVERY_BLOB = "vault_recovery_blob"
 
         val INDIAN_LANGUAGES = listOf(
             "auto" to "Auto-Detect (Indian & English)",
