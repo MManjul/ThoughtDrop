@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://thoughtdrop.pages.dev"><img src="https://img.shields.io/badge/Live%20Web%20Studio-thoughtdrop.pages.dev-FF3366.svg?style=for-the-badge&logo=cloudflarepages&logoColor=white" alt="Live Web Studio" /></a>
-  <a href="https://github.com/MManjul/ThoughtDrop/releases"><img src="https://img.shields.io/badge/Download%20APK-v1.0.0%20Release-10B981.svg?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" /></a>
+  <a href="https://github.com/MManjul/ThoughtDrop/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Download%20APK-v1.1.0%20Release-10B981.svg?style=for-the-badge&logo=android&logoColor=white" alt="Download APK" /></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin" /></a>
   <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"><img src="https://img.shields.io/badge/JavaScript-ES6+-F7DF1E.svg?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript" /></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4.svg?style=for-the-badge&logo=android&logoColor=white" alt="Jetpack Compose" /></a>
@@ -85,10 +85,28 @@
 * **Multi-Key Quota Rotation**: Store multiple API keys in your personal key pool; ThoughtDrop automatically rotates keys to avoid disruptions.
 
 ### 4. 📄 Executive PDF Memo Generator
-* Generate branded, publication-ready PDF memos directly from both the Android App and Web Studio.
+* Generate branded, publication-ready PDF memos and **Date-Range Health Reports** directly from both the Android App and Web Studio.
 * Styled with executive typography, metadata chips, status tags, structured action checklists, and full transcripts.
 
-### 5. 🔒 100% Private, Local-First & BYOK
+### 5. 🩺 Health Hub, Lab PDF Analyzer & Ask Health AI (TTS)
+* **Multi-PDF & Photo Batch Analysis**: Upload lab reports, glucometer photos, BP monitors, or prescriptions — AI extracts Fasting/PP sugar, HbA1c, blood pressure, biomarkers, and active medicines using the report's actual date.
+* **Adaptive Graphical Vitals**: Fasting vs. PP dual-line charts, HbA1c gauge, BP trend graphs, and dynamic condition groups.
+* **Ask Health AI + Spoken Reply**: Ask questions by voice or text (respecting your Indian language setting) and hear the answer read aloud via device Text-to-Speech.
+
+### 6. 🔐 AES-256-GCM Encrypted Vault & Recovery Code
+* **Zero-Knowledge Local Encryption**: Cards and passwords are encrypted with AES-256-GCM + PBKDF2 using your 4–6 digit Vault PIN (never sent to AI).
+* **Tap-to-Reveal + 25s Auto-Hide**: Individual cards/passwords stay masked even when unlocked until you tap to reveal, with sensitive clipboard handling, `FLAG_SECURE`, and on-device Card OCR scanning.
+* **One-Time Recovery Code**: Generates a `TD-XXXX-XXXX-XXXX` recovery code on PIN setup so you can safely reset your PIN and re-encrypt your vault if forgotten.
+
+### 7. 💸 Bills, Subscriptions & Receipts Tracker
+* **AI Receipt & Quick-Text Parser**: Snap/upload receipt photos or PDFs, or type e.g. `"Netflix 649 monthly"` — AI extracts merchant, amount, currency, category, billing cycle, and next due date.
+* **Spending Breakdown & Renewals**: Monthly spend KPIs, category breakdown bar charts, and upcoming subscription renewal tracking synced via Firestore.
+
+### 8. 🌐 Indian Language Support & 1-Tap JSON Backup
+* **Auto-Detect & Translate**: Supports Hindi, Tamil, Telugu, Kannada, Malayalam, Marathi, Bengali, Gujarati, Punjabi, and English with an optional English translation toggle.
+* **1-Tap Full Data Backup**: Export your notes, health history, bills, and encrypted vault as a portable JSON file from Settings.
+
+### 9. 🔒 100% Private, Local-First & BYOK
 * **Zero Telemetry**: No third-party trackers, no ads, no centralized proprietary database parsing your private notes.
 * **Bring Your Own Key**: Provide your free API keys directly in Settings.
 
@@ -99,8 +117,9 @@
 | Layer | Technologies & Frameworks |
 | :--- | :--- |
 | **Android Application** | **Kotlin 2.0**, **Jetpack Compose**, **Material 3**, AndroidX Lifecycle & ViewModel, Kotlin Coroutines & `StateFlow` |
-| **Android Persistence** | **AndroidX Room** (SQLite v5 schema) with TypeConverters |
-| **Android Audio & Media** | `MediaRecorder` (AAC/M4A 16kHz mono), `MediaPlayer`, Compose Canvas equalizers |
+| **Android Persistence** | **AndroidX Room** (SQLite v11 schema) with migrations & TypeConverters |
+| **Security & OCR** | **AES-256-GCM + PBKDF2** Vault Crypto, **BiometricPrompt**, **ML Kit Text Recognition** |
+| **Android Audio & Voice** | `MediaRecorder` (AAC/M4A), `MediaPlayer`, `RecognizerIntent`, `TextToSpeech` |
 | **Web Studio Frontend** | **JavaScript (ES6+ Modules)**, **HTML5**, **CSS3 (Custom Properties & Glassmorphism)** |
 | **Web Persistence & Tools** | **IndexedDB** local store, **jsPDF** (client-side PDF generation), **DOMPurify** |
 | **Cloud & Sync** | **Firebase Firestore** (Realtime Snapshots), **Firebase Auth** (Google Identity) |
@@ -125,7 +144,7 @@
 ## 🚀 Getting Started
 
 ### Option A: Install Android APK (Recommended)
-1. Download the latest **`ThoughtDrop-v1.0.0.apk`** from [GitHub Releases](https://github.com/MManjul/ThoughtDrop/releases).
+1. Download the latest signed **`ThoughtDrop-v1.1.0-signed.apk`** from [GitHub Releases](https://github.com/MManjul/ThoughtDrop/releases/tag/v1.1.0).
 2. Open and install it on your Android phone (Android 8.0+ / API Level 26+).
 3. Open **Settings (⚙️)** and enter your free [Google Gemini API Key](https://aistudio.google.com/apikey).
 
