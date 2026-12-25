@@ -180,6 +180,7 @@ fun RecordBottomSheet(
                     GlowingEmberOrb(
                         size = 220.dp,
                         amplitude = amplitude,
+                        isListening = !isProcessing,
                         isThinking = isProcessing
                     )
                 }

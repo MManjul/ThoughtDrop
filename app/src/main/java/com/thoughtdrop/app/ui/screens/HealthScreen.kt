@@ -482,6 +482,26 @@ fun LazyListScope.healthDashboardSection(
                         }
                     }
 
+                    if (healthAskLoading || isSpeaking) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            GlowingEmberOrb(
+                                size = 58.dp,
+                                isThinking = healthAskLoading,
+                                isSpeaking = isSpeaking
+                            )
+                            Text(
+                                text = if (healthAskLoading) "Reasoning over your health history..." else "Speaking answer...",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (healthAskLoading) Color(0xFFFCD34D) else Color(0xFF6EE7B7)
+                            )
+                        }
+                    }
+
                     if (healthAskResult != null) {
                         val ans = healthAskResult!!
                         Surface(

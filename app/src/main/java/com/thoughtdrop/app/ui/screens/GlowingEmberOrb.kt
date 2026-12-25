@@ -23,7 +23,9 @@ fun GlowingEmberOrb(
     modifier: Modifier = Modifier,
     size: Dp = 125.dp,
     amplitude: Float = 0f,
+    isListening: Boolean = false,
     isThinking: Boolean = false,
+    isSpeaking: Boolean = false,
     primaryAccent: Color = Color(0xFF38BDF8),
     secondaryAccent: Color = Color(0xFFF59E0B)
 ) {
@@ -63,10 +65,11 @@ fun GlowingEmberOrb(
             sphereNodes.push({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
           }
 
-          window.setOrbParams = function(amp, thinking) {
+          window.setOrbParams = function(amp, listening, thinking, speaking) {
             liveAmp = Math.max(0, Math.min(1, Number(amp) || 0));
             if (thinking) aiState = 'thinking';
-            else if (liveAmp > 0.02) aiState = 'listening';
+            else if (speaking) aiState = 'speaking';
+            else if (listening || liveAmp > 0.02) aiState = 'listening';
             else aiState = 'ambient';
           };
 
@@ -102,7 +105,7 @@ fun GlowingEmberOrb(
 
             const coreColor = aiState === 'thinking'
               ? 'rgba(245, 158, 11, 0.42)'
-              : 'rgba(56, 189, 248, 0.38)';
+              : (aiState === 'speaking' ? 'rgba(16, 185, 129, 0.42)' : 'rgba(56, 189, 248, 0.38)');
             const grad = ctx.createRadialGradient(CX, CY, 8, CX, CY, baseR * 1.15);
             grad.addColorStop(0, '#ffffff');
             grad.addColorStop(0.22, coreColor);
@@ -166,8 +169,13 @@ fun GlowingEmberOrb(
             requestAnimationFrame(frame);
             ctx.clearRect(0, 0, W, H);
             let target = 0.08;
-            if (aiState === 'listening') target = 0.25 + liveAmp * 0.75;
-            else if (aiState === 'thinking') target = 0.42 + 0.18 * Math.sin(t * 7);
+            if (aiState === 'listening') {
+              target = Math.max(0.35 + 0.65 * Math.abs(Math.sin(t * 5.2) * Math.cos(t * 2.1)), liveAmp);
+            } else if (aiState === 'thinking') {
+              target = 0.42 + 0.18 * Math.sin(t * 7);
+            } else if (aiState === 'speaking') {
+              target = 0.28 + 0.55 * Math.abs(Math.sin(t * 6.8));
+            }
             energy += (target - energy) * 0.11;
             t += aiState === 'thinking' ? 0.032 : 0.018;
             drawJarvis(energy);
@@ -196,11 +204,16 @@ fun GlowingEmberOrb(
                 isClickable = false
                 isFocusable = false
                 setOnTouchListener { _, _ -> false }
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: WebView?, url: String?) {
+                        view?.evaluateJavascript("window.setOrbParams && window.setOrbParams($amplitude, $isListening, $isThinking, $isSpeaking);", null)
+                    }
+                }
                 loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
             }
         },
         update = { webView ->
-            webView.evaluateJavascript("window.setOrbParams && window.setOrbParams($amplitude, $isThinking);", null)
+            webView.evaluateJavascript("window.setOrbParams && window.setOrbParams($amplitude, $isListening, $isThinking, $isSpeaking);", null)
         }
     )
 }

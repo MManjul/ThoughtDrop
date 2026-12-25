@@ -811,7 +811,7 @@ fun HomeScreen(
                                     GlowingEmberOrb(
                                         size = 128.dp,
                                         amplitude = 0f,
-                                        isThinking = false
+                                        isThinking = uiProcessingState is UiProcessingState.Processing
                                     )
                                 }
                             }
