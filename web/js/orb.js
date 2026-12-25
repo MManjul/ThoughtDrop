@@ -1,7 +1,7 @@
 /**
- * JARVIS Geodesic Synapse Neural Orb (Web Studio)
- * - 3D Fibonacci sphere of 56 neural nodes + synaptic edges & gold lightning arcs
- * - 3 counter-rotating dashed orbital telemetry rings
+ * Aurora Singularity (Siri 2.0) Neural Orb (Web Studio)
+ * - Dark glass containment sphere (#080D18) with specular highlight arc
+ * - 4 layered additive sine-wave energy ribbons clipped inside the sphere
  * - Smooth damped energy interpolation across ambient, listening, thinking, and speaking states
  * - Respects prefers-reduced-motion & pauses when tab/section is hidden
  */
@@ -11,28 +11,15 @@ let ctx = null;
 let aiState = 'ambient'; // 'ambient' | 'listening' | 'thinking' | 'speaking'
 let externalAmp = null;
 let t = 0;
-let energy = 0.08;
+let energy = 0.12;
 let rafId = null;
 
-const NODES = 64;
-const sphereNodes = [];
-const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-for (let i = 0; i < NODES; i++) {
-  const y = 1 - (i / (NODES - 1)) * 2;
-  const r = Math.sqrt(Math.max(0, 1 - y * y));
-  const theta = goldenAngle * i;
-  sphereNodes.push({ x: Math.cos(theta) * r, y, z: Math.sin(theta) * r });
-}
-
-function rotY(p, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  return { x: p.x * c + p.z * s, y: p.y, z: -p.x * s + p.z * c };
-}
-
-function rotX(p, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  return { x: p.x, y: p.y * c - p.z * s, z: p.y * s + p.z * c };
-}
+const PALETTES = [
+  ['#38bdf8', '#818cf8'],
+  ['#f59e0b', '#fb7185'],
+  ['#34d399', '#22d3ee'],
+  ['#c084fc', '#38bdf8']
+];
 
 function drawFrame() {
   rafId = requestAnimationFrame(drawFrame);
@@ -49,105 +36,79 @@ function drawFrame() {
 
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
 
-  let target = 0.08;
+  let target = 0.12;
   if (aiState === 'listening') {
-    target = externalAmp !== null ? externalAmp : (0.35 + 0.55 * Math.abs(Math.sin(t * 5.2) * Math.cos(t * 2.1)));
+    target = externalAmp !== null ? (0.2 + externalAmp * 0.8) : (0.38 + 0.55 * Math.abs(Math.sin(t * 5.2) * Math.cos(t * 2.1)));
   } else if (aiState === 'thinking') {
-    target = 0.42 + 0.18 * Math.sin(t * 7);
+    target = 0.48 + 0.20 * Math.sin(t * 6.5);
   } else if (aiState === 'speaking') {
-    target = 0.28 + 0.5 * Math.abs(Math.sin(t * 6.8));
+    target = 0.30 + 0.50 * Math.abs(Math.sin(t * 6.8));
   }
 
-  energy += (target - energy) * (reduced ? 1 : 0.12);
+  energy += (target - energy) * (reduced ? 1 : 0.11);
   if (!reduced) {
-    t += aiState === 'thinking' ? 0.032 : 0.017;
+    t += aiState === 'thinking' ? 0.036 : 0.020;
   }
 
-  const baseR = minDim * 0.24 + energy * (minDim * 0.045);
+  const sphereR = minDim * 0.40 + energy * (minDim * 0.035);
 
-  // 1. Orbital telemetry rings
+  // 1. Glass containment sphere
+  const bgGrad = ctx.createRadialGradient(CX, CY - sphereR * 0.22, sphereR * 0.08, CX, CY, sphereR);
+  bgGrad.addColorStop(0, 'rgba(30, 41, 59, 0.58)');
+  bgGrad.addColorStop(0.85, 'rgba(8, 13, 24, 0.94)');
+  bgGrad.addColorStop(1, 'rgba(56, 189, 248, 0.35)');
+  ctx.fillStyle = bgGrad;
+  ctx.beginPath();
+  ctx.arc(CX, CY, sphereR, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Clipped Aurora energy ribbons
   ctx.save();
-  ctx.translate(CX, CY);
-  for (let rIdx = 0; rIdx < 3; rIdx++) {
-    ctx.save();
-    ctx.rotate(t * (rIdx % 2 === 0 ? 0.35 : -0.5) + rIdx);
-    ctx.strokeStyle = rIdx === 1 && aiState === 'thinking'
-      ? 'rgba(245, 158, 11, 0.52)'
-      : 'rgba(56, 189, 248, 0.26)';
-    ctx.lineWidth = rIdx === 0 ? 1.2 : 1.7;
-    ctx.setLineDash(rIdx === 0 ? [5, 10] : [22, 13, 4, 11]);
-    const rr = baseR + minDim * (0.095 + rIdx * 0.044);
+  ctx.beginPath();
+  ctx.arc(CX, CY, sphereR - 2, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.globalCompositeOperation = 'lighter';
+  for (let w = 0; w < PALETTES.length; w++) {
+    const [c1, c2] = PALETTES[w];
+    const grad = ctx.createLinearGradient(CX - sphereR, CY, CX + sphereR, CY);
+    grad.addColorStop(0, c1);
+    grad.addColorStop(1, c2);
+
     ctx.beginPath();
-    ctx.ellipse(0, 0, rr, rr * (0.86 + 0.09 * Math.sin(t + rIdx)), 0, 0, Math.PI * 2);
+    const step = Math.max(4, sphereR / 24);
+    for (let x = -sphereR; x <= sphereR; x += step) {
+      const normX = x / sphereR;
+      const envelope = Math.cos(normX * Math.PI * 0.5);
+      const freq = 2.2 + w * 0.7;
+      const waveY = Math.sin(normX * freq * Math.PI + t * (1.8 + w * 0.45) + w * 1.1)
+        * sphereR * (0.14 + energy * 0.40) * envelope;
+      const px = CX + x;
+      const py = CY + waveY;
+      if (x === -sphereR) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = Math.max(3, sphereR * (0.095 - w * 0.014));
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = 0.50;
     ctx.stroke();
-    ctx.restore();
   }
   ctx.restore();
 
-  // 2. Volumetric plasma core
-  const coreColor = aiState === 'thinking'
-    ? 'rgba(245, 158, 11, 0.44)'
-    : (aiState === 'speaking' ? 'rgba(16, 185, 129, 0.42)' : 'rgba(56, 189, 248, 0.38)');
-  const grad = ctx.createRadialGradient(CX, CY, 4, CX, CY, baseR * 1.22);
-  grad.addColorStop(0, 'rgba(255,255,255,0.92)');
-  grad.addColorStop(0.24, coreColor);
-  grad.addColorStop(1, 'transparent');
-  ctx.fillStyle = grad;
+  // 3. Rim & top-left specular glass arc
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
-  ctx.arc(CX, CY, baseR * 1.22, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.arc(CX, CY, sphereR, 0, Math.PI * 2);
+  ctx.stroke();
 
-  // 3. Project 3D Fibonacci nodes
-  const projected = sphereNodes.map((n, idx) => {
-    const ripple = reduced ? 1 : (1 + energy * 0.2 * Math.sin(t * 5 + idx * 0.7));
-    let p = rotY(n, t * (aiState === 'thinking' ? 1.45 : 0.48));
-    p = rotX(p, t * 0.28);
-    return {
-      x: CX + p.x * baseR * ripple,
-      y: CY + p.y * baseR * ripple,
-      depth: (p.z + 1) * 0.5
-    };
-  });
-
-  // 4. Synaptic edges + firing gold lightning arcs
-  const maxEdge = baseR * 0.56;
-  const fireTick = Math.floor(t * 14);
-  for (let i = 0; i < projected.length; i++) {
-    const a = projected[i];
-    if (a.depth < 0.24) continue;
-    for (let j = i + 1; j < projected.length; j++) {
-      const b = projected[j];
-      if (b.depth < 0.24) continue;
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      if (dist < maxEdge) {
-        const alpha = (1 - dist / maxEdge) * Math.min(a.depth, b.depth) * (aiState === 'thinking' ? 0.78 : 0.44);
-        const isFiring = (aiState === 'thinking' || energy > 0.35) && ((i + j + fireTick) % 15 === 0);
-        ctx.strokeStyle = isFiring
-          ? `rgba(251, 191, 36, ${Math.min(1, alpha * 2.2)})`
-          : `rgba(56, 189, 248, ${alpha})`;
-        ctx.lineWidth = isFiring ? 1.8 : 0.9;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        if (isFiring) {
-          const mx = (a.x + b.x) / 2 + Math.sin(t * 28 + i) * 5;
-          const my = (a.y + b.y) / 2 + Math.cos(t * 28 + j) * 5;
-          ctx.quadraticCurveTo(mx, my, b.x, b.y);
-        } else {
-          ctx.lineTo(b.x, b.y);
-        }
-        ctx.stroke();
-      }
-    }
-  }
-
-  // 5. Neural nodes
-  for (const p of projected) {
-    if (p.depth < 0.16) continue;
-    ctx.fillStyle = p.depth > 0.76 ? `rgba(255,255,255,${p.depth})` : `rgba(125,211,252,${p.depth * 0.88})`;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, 1.1 + p.depth * 1.9, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(CX, CY, sphereR - 5, -Math.PI * 0.8, -Math.PI * 0.25);
+  ctx.stroke();
 }
 
 export function initHeroOrb(canvasId = 'hero-orb-canvas') {
