@@ -2,7 +2,7 @@ package com.thoughtdrop.app.ui.screens
 
 import android.annotation.SuppressLint
 import android.view.MotionEvent
-import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -141,18 +141,20 @@ fun GlowingEmberOrb(
         modifier = modifier.size(size),
         factory = { ctx ->
             WebView(ctx).apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                background = null
                 settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
                 isClickable = false
                 isFocusable = false
-                // Pass all touch events through so Compose parent .clickable { } handles taps
-                setOnTouchListener { _, event ->
-                    event.action == MotionEvent.ACTION_MOVE || true
-                }
-                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                setOnTouchListener { _, _ -> false }
+                loadDataWithBaseURL("https://localhost/", html, "text/html", "utf-8", null)
             }
         },
         update = { webView ->
