@@ -24,11 +24,11 @@ private data class Vec3(val x: Float, val y: Float, val z: Float)
 private data class ProjectedNode(val x: Float, val y: Float, val depth: Float)
 
 /**
- * JARVIS Geodesic Synapse Neural Orb
- * - 3D Fibonacci sphere lattice of 48 neural nodes with harmonic voice-ripple deformation
- * - Synaptic edges connecting nearby front-facing nodes + gold lightning arcs when thinking
+ * JARVIS Geodesic Synapse Neural Orb (1:1 with HTML Mockup)
+ * - 3D Fibonacci sphere lattice of 64 neural nodes with harmonic voice-ripple deformation
+ * - Crisp synaptic edges connecting nearby front-facing nodes + gold lightning arcs when thinking
  * - 3 counter-rotating dashed orbital telemetry rings
- * - Volumetric plasma core reactive to voice amplitude & AI reasoning state
+ * - Volumetric white-hot -> cyan plasma core
  */
 @Composable
 fun GlowingEmberOrb(
@@ -46,7 +46,7 @@ fun GlowingEmberOrb(
         targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(
-                durationMillis = if (isThinking) 3600 else 6800,
+                durationMillis = if (isThinking) 3600 else 7200,
                 easing = LinearEasing
             ),
             repeatMode = RepeatMode.Restart
@@ -55,8 +55,8 @@ fun GlowingEmberOrb(
     )
 
     val breatheScale by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.04f,
+        initialValue = 0.97f,
+        targetValue = 1.03f,
         animationSpec = infiniteRepeatable(
             animation = tween(2600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -64,9 +64,8 @@ fun GlowingEmberOrb(
         label = "breathe"
     )
 
-    // Precompute 48 Fibonacci sphere unit vectors once
     val sphereNodes = remember {
-        val count = 48
+        val count = 64
         val goldenAngle = PI.toFloat() * (3f - sqrt(5f))
         List(count) { i ->
             val y = 1f - (i.toFloat() / (count - 1)) * 2f
@@ -85,57 +84,55 @@ fun GlowingEmberOrb(
         val center = Offset(cx, cy)
 
         val clampedAmp = amplitude.coerceIn(0f, 1f)
-        val baseR = minDim * 0.28f * breatheScale * (1f + clampedAmp * 0.16f)
+        val baseR = minDim * 0.255f * breatheScale * (1f + clampedAmp * 0.14f)
 
-        // 1. Volumetric Inner Plasma Core
-        val coreGlowColor = if (isThinking) secondaryAccent else primaryAccent
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.85f),
-                    coreGlowColor.copy(alpha = 0.42f),
-                    secondaryAccent.copy(alpha = 0.14f),
-                    Color.Transparent
-                ),
-                center = center,
-                radius = baseR * 1.35f
-            ),
-            radius = baseR * 1.35f,
-            center = center
-        )
-
-        // 2. Three Counter-Rotating Orbital Telemetry Rings
-        val ringBase = baseR * 1.18f
+        // 1. Three Counter-Rotating Orbital Telemetry Rings (crisp thin strokes)
         val phaseDeg = (phase * 180f / PI.toFloat())
         for (rIdx in 0..2) {
             val dir = if (rIdx % 2 == 0) 1f else -1.35f
-            val ringR = ringBase + rIdx * (minDim * 0.048f)
-            val squash = 0.85f + 0.10f * sin(phase + rIdx)
+            val ringR = baseR * 1.24f + rIdx * (minDim * 0.045f)
+            val squash = 0.86f + 0.10f * sin(phase + rIdx)
             val ringW = ringR * 2f
             val ringH = ringR * 2f * squash
-            val dashArr = if (rIdx == 0) floatArrayOf(8f, 14f) else floatArrayOf(28f, 16f, 6f, 14f)
+            val dashArr = if (rIdx == 0) floatArrayOf(6f, 11f) else floatArrayOf(22f, 14f, 4f, 12f)
             val ringColor = if (rIdx == 1 && isThinking) {
-                secondaryAccent.copy(alpha = 0.55f)
+                secondaryAccent.copy(alpha = 0.48f)
             } else {
-                primaryAccent.copy(alpha = 0.28f)
+                primaryAccent.copy(alpha = 0.26f)
             }
 
-            rotate(degrees = phaseDeg * dir + rIdx * 45f, pivot = center) {
+            rotate(degrees = phaseDeg * dir + rIdx * 40f, pivot = center) {
                 drawOval(
                     color = ringColor,
                     topLeft = Offset(cx - ringW / 2f, cy - ringH / 2f),
                     size = Size(ringW, ringH),
                     style = Stroke(
-                        width = if (rIdx == 0) 1.3.dp.toPx() else 1.8.dp.toPx(),
+                        width = if (rIdx == 0) 0.75.dp.toPx() else 1.05.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(dashArr, 0f)
                     )
                 )
             }
         }
 
-        // 3. Project 3D Fibonacci Nodes with Voice Ripple
-        val rotYAngle = phase * (if (isThinking) 1.5f else 1f)
-        val rotXAngle = phase * 0.55f
+        // 2. Inner Volumetric Plasma Glow (white core -> cyan/amber)
+        val coreGlowColor = if (isThinking) secondaryAccent else primaryAccent
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.92f),
+                    coreGlowColor.copy(alpha = 0.40f),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = baseR * 1.18f
+            ),
+            radius = baseR * 1.18f,
+            center = center
+        )
+
+        // 3. Project 3D Fibonacci Nodes
+        val rotYAngle = phase * (if (isThinking) 1.45f else 0.9f)
+        val rotXAngle = phase * 0.50f
         val cosY = cos(rotYAngle)
         val sinY = sin(rotYAngle)
         val cosX = cos(rotXAngle)
@@ -144,9 +141,8 @@ fun GlowingEmberOrb(
         val projected = ArrayList<ProjectedNode>(sphereNodes.size)
         for (idx in sphereNodes.indices) {
             val n = sphereNodes[idx]
-            val ripple = 1f + (clampedAmp * 0.22f + (if (isThinking) 0.08f else 0f)) * sin(phase * 4f + idx * 0.7f)
+            val ripple = 1f + clampedAmp * 0.22f * sin(phase * 4f + idx * 0.7f)
 
-            // Rotate Y then X
             val rx = n.x * cosY + n.z * sinY
             val rz1 = -n.x * sinY + n.z * cosY
             val ry = n.y * cosX - rz1 * sinX
@@ -163,7 +159,7 @@ fun GlowingEmberOrb(
         }
 
         // 4. Synaptic Edges & Firing Gold Arcs
-        val maxEdgeDist = baseR * 0.62f
+        val maxEdgeDist = baseR * 0.56f
         val fireTick = (phase * 7f).toInt()
         for (i in projected.indices) {
             val a = projected[i]
@@ -174,12 +170,12 @@ fun GlowingEmberOrb(
                 val dist = hypot(a.x - b.x, a.y - b.y)
                 if (dist < maxEdgeDist) {
                     val proximity = 1f - (dist / maxEdgeDist)
-                    val baseAlpha = proximity * min(a.depth, b.depth) * (if (isThinking) 0.78f else 0.45f)
-                    val isFiring = (isThinking || clampedAmp > 0.35f) && ((i + j + fireTick) % 13 == 0)
+                    val baseAlpha = proximity * min(a.depth, b.depth) * (if (isThinking) 0.75f else 0.44f)
+                    val isFiring = (isThinking || clampedAmp > 0.35f) && ((i + j + fireTick) % 15 == 0)
 
                     if (isFiring) {
-                        val mx = (a.x + b.x) / 2f + sin(phase * 18f + i) * (minDim * 0.025f)
-                        val my = (a.y + b.y) / 2f + cos(phase * 18f + j) * (minDim * 0.025f)
+                        val mx = (a.x + b.x) / 2f + sin(phase * 18f + i) * (minDim * 0.022f)
+                        val my = (a.y + b.y) / 2f + cos(phase * 18f + j) * (minDim * 0.022f)
                         val arcPath = Path().apply {
                             moveTo(a.x, a.y)
                             quadraticBezierTo(mx, my, b.x, b.y)
@@ -187,14 +183,14 @@ fun GlowingEmberOrb(
                         drawPath(
                             path = arcPath,
                             color = secondaryAccent.copy(alpha = (baseAlpha * 2.1f).coerceIn(0f, 0.95f)),
-                            style = Stroke(width = 1.9.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
                         )
                     } else {
                         drawLine(
-                            color = primaryAccent.copy(alpha = baseAlpha.coerceIn(0f, 0.8f)),
+                            color = primaryAccent.copy(alpha = baseAlpha.coerceIn(0f, 0.78f)),
                             start = Offset(a.x, a.y),
                             end = Offset(b.x, b.y),
-                            strokeWidth = 0.9.dp.toPx(),
+                            strokeWidth = 0.65.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
@@ -202,17 +198,18 @@ fun GlowingEmberOrb(
             }
         }
 
-        // 5. Glowing Neural Nodes
+        // 5. Crisp Neural Nodes
+        val nodeScale = (minDim / 340f).coerceIn(0.65f, 1.4f)
         for (p in projected) {
             if (p.depth < 0.16f) continue
-            val nodeColor = if (p.depth > 0.76f) {
+            val nodeColor = if (p.depth > 0.75f) {
                 Color.White.copy(alpha = p.depth)
             } else {
-                primaryAccent.copy(alpha = (p.depth * 0.9f).coerceIn(0.15f, 0.95f))
+                Color(0xFF7DD3FC).copy(alpha = (p.depth * 0.88f).coerceIn(0.15f, 0.92f))
             }
             drawCircle(
                 color = nodeColor,
-                radius = (1.1f + p.depth * 1.9f).dp.toPx(),
+                radius = (0.9f + p.depth * 1.45f) * nodeScale * density,
                 center = Offset(p.x, p.y)
             )
         }

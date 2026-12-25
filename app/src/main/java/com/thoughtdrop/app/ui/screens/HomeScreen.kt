@@ -809,11 +809,9 @@ fun HomeScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     GlowingEmberOrb(
-                                        size = 125.dp,
+                                        size = 128.dp,
                                         amplitude = 0f,
-                                        isThinking = false,
-                                        primaryAccent = accentAmber,
-                                        secondaryAccent = accentGold
+                                        isThinking = false
                                     )
                                 }
                             }

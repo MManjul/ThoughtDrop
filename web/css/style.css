@@ -387,20 +387,18 @@ body {
 
 .orb-halo-ambient {
   position: absolute;
-  width: 130px;
-  height: 130px;
+  width: 136px;
+  height: 136px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(245, 158, 11, 0.4) 0%, rgba(251, 191, 36, 0.18) 50%, transparent 75%);
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.22) 0%, rgba(16, 185, 129, 0.08) 55%, transparent 75%);
   animation: pulse-halo 4s ease-in-out infinite alternate;
   pointer-events: none;
 }
 
 .glowing-3d-orb {
-  width: 125px;
-  height: 125px;
-  object-fit: contain;
-  filter: drop-shadow(0 0 18px rgba(245, 158, 11, 0.5));
-  animation: float-orb 5s ease-in-out infinite alternate;
+  width: 140px;
+  height: 140px;
+  display: block;
   transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
   z-index: 1;
 }

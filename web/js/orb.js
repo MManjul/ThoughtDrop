@@ -14,7 +14,7 @@ let t = 0;
 let energy = 0.08;
 let rafId = null;
 
-const NODES = 56;
+const NODES = 64;
 const sphereNodes = [];
 const goldenAngle = Math.PI * (3 - Math.sqrt(5));
 for (let i = 0; i < NODES; i++) {
@@ -63,7 +63,7 @@ function drawFrame() {
     t += aiState === 'thinking' ? 0.032 : 0.017;
   }
 
-  const baseR = minDim * 0.28 + energy * (minDim * 0.055);
+  const baseR = minDim * 0.24 + energy * (minDim * 0.045);
 
   // 1. Orbital telemetry rings
   ctx.save();
