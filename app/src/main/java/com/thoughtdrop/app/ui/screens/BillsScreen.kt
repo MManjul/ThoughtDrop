@@ -38,8 +38,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 
-private val BillCardGlass = Color(0xB30E1F16)
-private val BillCardBorder = Color(0x22FFFFFF)
+private val BillCardGlass = Color(0xFF121418)
+private val BillCardBorder = Color(0xFF262930)
 
 private fun categoryColor(cat: String): Color = when (cat) {
     "Subscriptions" -> Color(0xFFA78BFA)

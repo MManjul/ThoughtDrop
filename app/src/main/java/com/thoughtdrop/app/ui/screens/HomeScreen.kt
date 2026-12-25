@@ -289,31 +289,29 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF070A08))
+            .background(Color(0xFF0B0C0E))
     ) {
-        // Living Ambient Optical Caustics (Rich Emerald Bloom + Sunset Amber)
+        // Telemetry Matrix Dot-Grid + Subtle Neural Glow
         Canvas(modifier = Modifier.fillMaxSize()) {
-            // 1. Top-Right Sunset Amber Glow
+            val step = 18.dp.toPx()
+            val dotRadius = 1.dp.toPx()
+            var y = step / 2f
+            while (y < size.height) {
+                var x = step / 2f
+                while (x < size.width) {
+                    drawCircle(
+                        color = Color(0x16FFFFFF),
+                        radius = dotRadius,
+                        center = Offset(x, y)
+                    )
+                    x += step
+                }
+                y += step
+            }
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0x44F59E0B), Color(0x18FBBF24), Color.Transparent),
-                    center = Offset(size.width * 0.85f, size.height * 0.08f),
-                    radius = size.width * 0.75f
-                )
-            )
-            // 2. Center Living Emerald Bloom (Illuminates the glass cards from behind)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x5210B981), Color(0x24059669), Color.Transparent),
-                    center = Offset(size.width * 0.15f, size.height * 0.52f),
-                    radius = size.width * 0.85f
-                )
-            )
-            // 3. Bottom Studio Dock Caustics
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x3DF59E0B), Color(0x1E10B981), Color.Transparent),
-                    center = Offset(size.width * 0.50f, size.height * 0.94f),
+                    colors = listOf(Color(0x2238BDF8), Color.Transparent),
+                    center = Offset(size.width * 0.78f, size.height * 0.16f),
                     radius = size.width * 0.65f
                 )
             )
@@ -408,9 +406,9 @@ fun HomeScreen(
             floatingActionButtonPosition = FabPosition.Center,
             bottomBar = {
                 Surface(
-                    color = Color(0xEB0A140F),
-                    border = BorderStroke(1.dp, GlassBorderBrush),
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    color = Color(0xF2101216),
+                    border = BorderStroke(1.dp, Color(0xFF262930)),
+                    shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -446,8 +444,9 @@ fun HomeScreen(
                                     Text(
                                         text = label,
                                         fontSize = 10.sp,
+                                        fontFamily = FontFamily.Monospace,
                                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        color = if (selected) accentAmber else TextSecondary
+                                        color = if (selected) Color(0xFF38BDF8) else TextSecondary
                                     )
                                 }
                             }
@@ -479,12 +478,12 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "✦ SPECTRUM ACTIVE",
+                                    text = "THOUGHTDROP // OS.04",
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
-                                    color = accentAmber,
-                                    letterSpacing = 0.8.sp
+                                    color = Color(0xFF9CA3AF),
+                                    letterSpacing = 1.2.sp
                                 )
                                 // Live Cloud Sync Status Pill
                                 Surface(
@@ -554,8 +553,8 @@ fun HomeScreen(
                 item(key = "search_capsule") {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
-                        color = Color(0xB30E1F16),
-                        border = BorderStroke(1.dp, GlassBorderBrush),
+                        color = Color(0xFF121418),
+                        border = BorderStroke(1.dp, Color(0xFF262930)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -704,26 +703,15 @@ fun HomeScreen(
                 // 4. Hero Featured Card (Matching Prototype: Translucent Living Glass + 3D Orb)
                 item(key = "hero_featured_card") {
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .shadow(20.dp, RoundedCornerShape(26.dp), spotColor = Color(0x40F59E0B)),
-                        border = BorderStroke(1.2.dp, GlassBorderBrush)
+                        shape = RoundedCornerShape(22.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF121418),
+                        border = BorderStroke(1.dp, Color(0xFF262930))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0x26FFFFFF), // Frosted translucent glass top
-                                            Color(0x1F18231C), // Deep emerald-obsidian glass
-                                            Color(0x240F1811)  // Obsidian base
-                                        )
-                                    )
-                                )
-                                .padding(horizontal = 18.dp, vertical = 18.dp)
+                                .padding(horizontal = 16.dp, vertical = 16.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -747,12 +735,12 @@ fun HomeScreen(
                                             Box(modifier = Modifier.size(5.dp).background(accentAmber, CircleShape))
                                             Spacer(modifier = Modifier.width(5.dp))
                                             Text(
-                                                text = "GEMINI 4 HYDROGEN",
+                                                text = "NEURAL.CORE // READY",
                                                 fontSize = 9.sp,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Bold,
-                                                color = accentAmber,
-                                                letterSpacing = 0.5.sp
+                                                color = Color(0xFF38BDF8),
+                                                letterSpacing = 0.8.sp
                                             )
                                         }
                                     }
@@ -760,7 +748,7 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.height(8.dp))
 
                                     Text(
-                                        text = "Neural Thought Synthesizer",
+                                        text = "Tap Core to Capture",
                                         fontSize = 17.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = TextPrimary,
@@ -770,9 +758,10 @@ fun HomeScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
 
                                     Text(
-                                        text = "Sub-second voice synthesis & non-destructive OCR merge.",
+                                        text = "Voice · Lab PDF · Receipt OCR",
                                         fontSize = 11.sp,
-                                        color = Color(0xFFD1D5DB),
+                                        fontFamily = FontFamily.Monospace,
+                                        color = Color(0xFF9CA3AF),
                                         lineHeight = 15.sp
                                     )
 
@@ -812,6 +801,121 @@ fun HomeScreen(
                                         size = 128.dp,
                                         amplitude = 0f,
                                         isThinking = uiProcessingState is UiProcessingState.Processing
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4.5 Telemetry Matrix Ring Gauges (Health HbA1c & Monthly Spend)
+                item(key = "telemetry_ring_gauges") {
+                    val latestHba1cVal = healthEntries.firstOrNull { it.hba1c != null }?.hba1c
+                    val latestSugarVal = healthEntries.firstOrNull { it.fastingMgDl != null || it.sugarMgDl != null }
+                        ?.let { it.fastingMgDl ?: it.sugarMgDl }
+                    val monthPrefix = remember { java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US).format(java.util.Date()) }
+                    val monthSpend = remember(billItems, monthPrefix) {
+                        billItems.filter { it.dateStr.startsWith(monthPrefix) }.sumOf { it.amount }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF121418),
+                            border = BorderStroke(1.dp, Color(0xFF262930)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { activeSection = 2 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(38.dp)) {
+                                    drawArc(
+                                        color = Color(0xFF262930),
+                                        startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5.dp.toPx())
+                                    )
+                                    val sweep = if (latestHba1cVal != null) ((latestHba1cVal.toFloat() / 10f).coerceIn(0.15f, 1f) * 360f) else 220f
+                                    drawArc(
+                                        color = Color(0xFF10B981),
+                                        startAngle = -90f, sweepAngle = sweep, useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 3.5.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        )
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = if (latestHba1cVal != null) "HBA1C" else "SUGAR",
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF34D399),
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    Text(
+                                        text = when {
+                                            latestHba1cVal != null -> "${latestHba1cVal}%"
+                                            latestSugarVal != null -> "$latestSugarVal mg/dL"
+                                            else -> "Log"
+                                        },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = TextPrimary
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF121418),
+                            border = BorderStroke(1.dp, Color(0xFF262930)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { activeSection = 4 }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Canvas(modifier = Modifier.size(38.dp)) {
+                                    drawArc(
+                                        color = Color(0xFF262930),
+                                        startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.5.dp.toPx())
+                                    )
+                                    val sweep = if (monthSpend > 0) ((monthSpend.toFloat() / 30000f).coerceIn(0.15f, 1f) * 360f) else 140f
+                                    drawArc(
+                                        color = Color(0xFF38BDF8),
+                                        startAngle = -90f, sweepAngle = sweep, useCenter = false,
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 3.5.dp.toPx(),
+                                            cap = androidx.compose.ui.graphics.StrokeCap.Round
+                                        )
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "SPEND",
+                                        fontSize = 9.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF38BDF8),
+                                        letterSpacing = 0.8.sp
+                                    )
+                                    Text(
+                                        text = if (monthSpend > 0) "₹${monthSpend.toInt()}" else "₹0",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = TextPrimary
                                     )
                                 }
                             }

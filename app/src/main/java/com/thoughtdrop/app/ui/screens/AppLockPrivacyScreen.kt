@@ -60,7 +60,7 @@ fun AppLockPrivacyScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF070A08)),
+            .background(Color(0xFF0B0C0E)),
         contentAlignment = Alignment.Center
     ) {
         // Living Ambient Caustics in background

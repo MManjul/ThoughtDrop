@@ -220,8 +220,8 @@ fun LazyListScope.vaultDashboardSection(
                     val sel = activeTab == key
                     Surface(
                         shape = RoundedCornerShape(999.dp),
-                        color = if (sel) accentAmber else Color(0xB30E1F16),
-                        border = BorderStroke(1.dp, if (sel) accentAmber else Color(0x22FFFFFF)),
+                        color = if (sel) accentAmber else Color(0xFF121418),
+                        border = BorderStroke(1.dp, if (sel) accentAmber else Color(0xFF262930)),
                         modifier = Modifier.clickable { activeTab = key }
                     ) {
                         Text(
@@ -298,8 +298,8 @@ fun LazyListScope.vaultDashboardSection(
         item(key = "vault_empty") {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = Color(0xB30E1F16),
-                border = BorderStroke(1.dp, Color(0x22FFFFFF)),
+                color = Color(0xFF121418),
+                border = BorderStroke(1.dp, Color(0xFF262930)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(

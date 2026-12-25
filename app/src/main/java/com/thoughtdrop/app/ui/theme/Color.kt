@@ -9,28 +9,28 @@ import androidx.compose.ui.graphics.Color
 // balanced multi-color category highlights, and radiant mint hero accents.
 // =========================================================================
 
-// Deep rich obsidian charcoal canvas (Dark & sleek, eliminating muddy green wash)
-val StudioBg = Color(0xFF090D0B)                 // Pure deep obsidian
-val StudioBgTopGlow = Color(0xFF101713)          // Subtle ambient canopy glow
-val StudioBgMidGlow = Color(0xFF0C120E)          // Subtle ambient mid glow
+// Telemetry Matrix Obsidian & Hardware Carbon Palette
+val StudioBg = Color(0xFF0B0C0E)                 // Matte hardware carbon
+val StudioBgTopGlow = Color(0xFF121418)          // Elevated panel carbon
+val StudioBgMidGlow = Color(0xFF0E1014)          // Mid carbon
 
-// Frosted Glass Surfaces (Semi-transparent smoky charcoal-obsidian acrylic)
-val GlassSurface = Color(0xD9101613)             // 85% opacity smoky obsidian glass
-val GlassSurfaceElevated = Color(0xE6141D18)     // 90% opacity elevated glass
-val GlassSurfaceHighlight = Color(0xF218241E)    // Active / pressed glass
-val GlassSurfacePill = Color(0xB3111914)         // Capsule pill glass
-val GlassSurfaceSubtle = Color(0x800C120F)       // Ultra-sheer glass
+// Frosted Hardware Panels
+val GlassSurface = Color(0xEB121418)             // Telemetry card carbon
+val GlassSurfaceElevated = Color(0xF2171A20)     // Elevated telemetry panel
+val GlassSurfaceHighlight = Color(0xFF1E222A)    // Active / pressed panel
+val GlassSurfacePill = Color(0xCC121418)         // Capsule pill
+val GlassSurfaceSubtle = Color(0x990E1014)       // Subtle panel
 
-// Refractive Mint Glass Borders (Top-lit specular highlights)
-val GlassBorderTop = Color(0x38C5E1A5)           // Luminous mint rim highlight
-val GlassBorderMid = Color(0x14FFFFFF)           // Neutral glass rim
-val GlassBorderBottom = Color(0x08FFFFFF)        // Sheer rim shadow
+// Hairline Matrix Borders
+val GlassBorderTop = Color(0xFF38BDF8)           // Cyan highlight rim
+val GlassBorderMid = Color(0xFF262930)           // Standard matrix border
+val GlassBorderBottom = Color(0xFF1C1E24)        // Bottom rim
 
 val GlassBorderBrush = Brush.verticalGradient(
     colors = listOf(
-        Color(0xCCFFFFFF), // 80% luminous white specular rim
-        Color(0x38FFFFFF), // 22% white
-        Color(0x10FFFFFF)  // 6% white bottom rim
+        Color(0x4438BDF8), // Subtle cyan-tinted specular top
+        Color(0xFF262930), // Crisp matrix border
+        Color(0xFF1C1E24)
     )
 )
 
@@ -52,9 +52,9 @@ val GlassBorderMint = Brush.verticalGradient(
 val StudioSurface = GlassSurface
 val StudioSurfaceElevated = GlassSurfaceElevated
 val StudioSurfaceHighlight = GlassSurfaceHighlight
-val StudioBorder = Color(0x2486EFAC)
-val StudioBorderSubtle = Color(0x1486EFAC)
-val StudioBorderFocus = Color(0xFF86EFAC)
+val StudioBorder = Color(0xFF262930)
+val StudioBorderSubtle = Color(0xFF1C1E24)
+val StudioBorderFocus = Color(0xFF38BDF8)
 
 // Radiant Luminous Mint & Emerald Accents (Reference Leafora buttons & badges)
 val AccentMint = Color(0xFF86EFAC)               // Soft luminous mint

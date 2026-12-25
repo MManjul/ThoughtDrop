@@ -6,23 +6,24 @@
    ========================================================================== */
 
 :root {
-  --bg-obsidian: #070A08;
-  --bg-card: rgba(14, 25, 19, 0.72);
-  --bg-card-hover: rgba(20, 36, 27, 0.85);
-  --bg-surface-elevated: rgba(16, 28, 22, 0.95);
+  --bg-obsidian: #0b0c0e;
+  --bg-card: #121418;
+  --bg-card-hover: #171a20;
+  --bg-surface-elevated: #121418;
   
   --accent-amber: #F59E0B;
   --accent-gold: #FBBF24;
   --accent-amber-glow: rgba(245, 158, 11, 0.35);
+  --accent-cyan: #38BDF8;
   --accent-emerald: #10B981;
   --accent-emerald-light: #34D399;
-  --accent-emerald-glow: rgba(16, 185, 129, 0.28);
+  --accent-emerald-glow: rgba(56, 189, 248, 0.24);
   --accent-rose: #FB7185;
   --accent-rose-bg: rgba(244, 63, 94, 0.16);
 
-  --border-glass: rgba(134, 239, 172, 0.15);
-  --border-glass-hover: rgba(245, 158, 11, 0.4);
-  --border-glass-strong: rgba(134, 239, 172, 0.28);
+  --border-glass: #262930;
+  --border-glass-hover: rgba(56, 189, 248, 0.45);
+  --border-glass-strong: #323640;
   
   --text-primary: #F9FAFB;
   --text-secondary: #D1D5DB;
@@ -47,10 +48,10 @@ body {
   min-height: 100vh;
   position: relative;
   overflow-x: hidden;
-  background-image: 
-    radial-gradient(circle at 85% 8%, rgba(245, 158, 11, 0.22) 0%, transparent 55%),
-    radial-gradient(circle at 15% 52%, rgba(16, 185, 129, 0.25) 0%, transparent 60%),
-    radial-gradient(circle at 50% 95%, rgba(245, 158, 11, 0.18) 0%, transparent 50%);
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.065) 1px, transparent 1px),
+    radial-gradient(circle at 80% 10%, rgba(56, 189, 248, 0.12) 0%, transparent 50%);
+  background-size: 18px 18px, 100% 100%;
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
 }
@@ -926,10 +927,10 @@ body {
   display: flex;
   gap: 4px;
   padding: 5px;
-  background: rgba(10, 20, 15, 0.92);
+  background: rgba(16, 18, 22, 0.94);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid #262930;
   border-radius: 24px;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
 }
@@ -962,9 +963,9 @@ body {
 }
 
 .section-tab-btn.active {
-  background: rgba(245, 158, 11, 0.18);
-  color: var(--accent-amber);
-  border: 1px solid rgba(245, 158, 11, 0.4);
+  background: rgba(56, 189, 248, 0.16);
+  color: #38BDF8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
 }
 
 .section-tab-count {

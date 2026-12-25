@@ -64,8 +64,8 @@ private val HealthAmber = Color(0xFFF59E0B)
 private val HealthEmerald = Color(0xFF10B981)
 private val HealthCoral = Color(0xFFFB7185)
 private val HealthViolet = Color(0xFFA78BFA)
-private val CardGlass = Color(0xB30E1F16)
-private val CardBorder = Color(0x22FFFFFF)
+private val CardGlass = Color(0xFF121418)
+private val CardBorder = Color(0xFF262930)
 
 private fun statusColor(status: String): Color = when (status.lowercase()) {
     "high" -> Color(0xFFEF4444)
