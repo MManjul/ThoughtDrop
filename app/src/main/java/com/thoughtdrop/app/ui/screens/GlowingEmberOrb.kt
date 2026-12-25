@@ -114,19 +114,18 @@ fun GlowingEmberOrb(
             }
         }
 
-        // 2. Inner Volumetric Plasma Glow (white core -> cyan/amber)
+        // 2. Inner Volumetric Plasma Glow (tight white center -> cyan halo, never washing out wireframe)
         val coreGlowColor = if (isThinking) secondaryAccent else primaryAccent
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.92f),
-                    coreGlowColor.copy(alpha = 0.40f),
-                    Color.Transparent
-                ),
+                0.0f to Color.White.copy(alpha = 0.62f),
+                0.18f to coreGlowColor.copy(alpha = 0.34f),
+                0.55f to coreGlowColor.copy(alpha = 0.10f),
+                1.0f to Color.Transparent,
                 center = center,
-                radius = baseR * 1.18f
+                radius = baseR * 1.15f
             ),
-            radius = baseR * 1.18f,
+            radius = baseR * 1.15f,
             center = center
         )
 
@@ -159,38 +158,38 @@ fun GlowingEmberOrb(
         }
 
         // 4. Synaptic Edges & Firing Gold Arcs
-        val maxEdgeDist = baseR * 0.56f
+        val maxEdgeDist = baseR * 0.64f
         val fireTick = (phase * 7f).toInt()
         for (i in projected.indices) {
             val a = projected[i]
-            if (a.depth < 0.25f) continue
+            if (a.depth < 0.22f) continue
             for (j in (i + 1) until projected.size) {
                 val b = projected[j]
-                if (b.depth < 0.25f) continue
+                if (b.depth < 0.22f) continue
                 val dist = hypot(a.x - b.x, a.y - b.y)
                 if (dist < maxEdgeDist) {
                     val proximity = 1f - (dist / maxEdgeDist)
-                    val baseAlpha = proximity * min(a.depth, b.depth) * (if (isThinking) 0.75f else 0.44f)
-                    val isFiring = (isThinking || clampedAmp > 0.35f) && ((i + j + fireTick) % 15 == 0)
+                    val baseAlpha = proximity * min(a.depth, b.depth) * (if (isThinking) 0.88f else 0.68f)
+                    val isFiring = (isThinking || clampedAmp > 0.12f) && ((i + j + fireTick) % 13 == 0)
 
                     if (isFiring) {
-                        val mx = (a.x + b.x) / 2f + sin(phase * 18f + i) * (minDim * 0.022f)
-                        val my = (a.y + b.y) / 2f + cos(phase * 18f + j) * (minDim * 0.022f)
+                        val mx = (a.x + b.x) / 2f + sin(phase * 18f + i) * (minDim * 0.024f)
+                        val my = (a.y + b.y) / 2f + cos(phase * 18f + j) * (minDim * 0.024f)
                         val arcPath = Path().apply {
                             moveTo(a.x, a.y)
                             quadraticBezierTo(mx, my, b.x, b.y)
                         }
                         drawPath(
                             path = arcPath,
-                            color = secondaryAccent.copy(alpha = (baseAlpha * 2.1f).coerceIn(0f, 0.95f)),
-                            style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+                            color = secondaryAccent.copy(alpha = (baseAlpha * 1.6f).coerceIn(0f, 0.98f)),
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                         )
                     } else {
                         drawLine(
-                            color = primaryAccent.copy(alpha = baseAlpha.coerceIn(0f, 0.78f)),
+                            color = primaryAccent.copy(alpha = baseAlpha.coerceIn(0f, 0.85f)),
                             start = Offset(a.x, a.y),
                             end = Offset(b.x, b.y),
-                            strokeWidth = 0.65.dp.toPx(),
+                            strokeWidth = 0.95.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
@@ -198,18 +197,17 @@ fun GlowingEmberOrb(
             }
         }
 
-        // 5. Crisp Neural Nodes
-        val nodeScale = (minDim / 340f).coerceIn(0.65f, 1.4f)
+        // 5. Crisp Pinpoint Neural Nodes (no oversized dots)
         for (p in projected) {
-            if (p.depth < 0.16f) continue
-            val nodeColor = if (p.depth > 0.75f) {
+            if (p.depth < 0.18f) continue
+            val nodeColor = if (p.depth > 0.78f) {
                 Color.White.copy(alpha = p.depth)
             } else {
-                Color(0xFF7DD3FC).copy(alpha = (p.depth * 0.88f).coerceIn(0.15f, 0.92f))
+                Color(0xFF7DD3FC).copy(alpha = (p.depth * 0.9f).coerceIn(0.18f, 0.92f))
             }
             drawCircle(
                 color = nodeColor,
-                radius = (0.9f + p.depth * 1.45f) * nodeScale * density,
+                radius = (0.9f + p.depth * 1.35f).dp.toPx(),
                 center = Offset(p.x, p.y)
             )
         }
