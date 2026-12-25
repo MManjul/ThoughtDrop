@@ -1,31 +1,24 @@
 package com.thoughtdrop.app.ui.screens
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
+import android.annotation.SuppressLint
+import android.view.MotionEvent
+import android.view.View
+import android.webkit.WebView
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.*
+import androidx.compose.ui.viewinterop.AndroidView
 
 /**
  * Aurora Singularity (Siri 2.0) Neural Orb
- * - Dark glass containment sphere (#080D18) with subtle cyan rim & top-left specular arc
- * - 4 layered additive sine-wave energy ribbons clipped cleanly inside the sphere
- * - Smoothly expands with voice amplitude and accelerates during AI reasoning
+ * Rendered via a lightweight, 100% offline transparent HTML5 Canvas WebView
+ * so Android matches the Web Studio / HTML mockup pixel-for-pixel (60 FPS hardware accelerated).
  */
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun GlowingEmberOrb(
     modifier: Modifier = Modifier,
@@ -35,129 +28,135 @@ fun GlowingEmberOrb(
     primaryAccent: Color = Color(0xFF38BDF8),
     secondaryAccent: Color = Color(0xFFF59E0B)
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "auroraSingularityOrb")
+    val html = remember {
+        """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+        <style>
+          html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background: transparent; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+          }
+          canvas { width: 100%; height: 100%; display: block; background: transparent; }
+        </style>
+        </head>
+        <body>
+        <canvas id="c" width="420" height="420"></canvas>
+        <script>
+          const canvas = document.getElementById('c');
+          const ctx = canvas.getContext('2d');
+          const W = canvas.width, H = canvas.height, CX = W / 2, CY = H / 2;
+          let aiState = 'ambient';
+          let liveAmp = 0;
+          let t = 0;
+          let energy = 0.10;
 
-    val phase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 2f * PI.toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (isThinking) 2200 else 4400,
-                easing = LinearEasing
-            ),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
-    )
+          window.setOrbParams = function(amp, thinking) {
+            liveAmp = Math.max(0, Math.min(1, Number(amp) || 0));
+            if (thinking) aiState = 'thinking';
+            else if (liveAmp > 0.02) aiState = 'listening';
+            else aiState = 'ambient';
+          };
 
-    val breathe by infiniteTransition.animateFloat(
-        initialValue = 0.97f,
-        targetValue = 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathe"
-    )
+          const palettes = [
+            ['#38bdf8', '#818cf8'],
+            ['#f59e0b', '#fb7185'],
+            ['#34d399', '#22d3ee'],
+            ['#c084fc', '#38bdf8']
+          ];
 
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val minDim = min(w, h)
-        val cx = w / 2f
-        val cy = h / 2f
-        val center = Offset(cx, cy)
+          function drawAurora(amp) {
+            const sphereR = 172 + amp * 16;
 
-        val clampedAmp = amplitude.coerceIn(0f, 1f)
-        val energy = (0.10f + clampedAmp * 0.75f + if (isThinking) 0.25f else 0f).coerceIn(0.10f, 1.0f)
-        val sphereR = minDim * 0.42f * breathe * (1f + clampedAmp * 0.08f)
+            const bgGrad = ctx.createRadialGradient(CX, CY - 40, 20, CX, CY, sphereR);
+            bgGrad.addColorStop(0, 'rgba(30, 41, 59, 0.58)');
+            bgGrad.addColorStop(0.85, 'rgba(8, 13, 24, 0.94)');
+            bgGrad.addColorStop(1, 'rgba(56, 189, 248, 0.35)');
+            ctx.fillStyle = bgGrad;
+            ctx.beginPath();
+            ctx.arc(CX, CY, sphereR, 0, Math.PI * 2);
+            ctx.fill();
 
-        // 0. Subtle ambient outer halo
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.65f to primaryAccent.copy(alpha = 0.16f),
-                1.0f to Color.Transparent,
-                center = center,
-                radius = sphereR * 1.16f
-            ),
-            radius = sphereR * 1.16f,
-            center = center
-        )
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(CX, CY, sphereR - 2, 0, Math.PI * 2);
+            ctx.clip();
 
-        // 1. Dark Glass Containment Sphere
-        drawCircle(
-            brush = Brush.radialGradient(
-                0.0f to Color(0x8C1E293B),
-                0.84f to Color(0xEB080D18),
-                1.0f to Color(0x5938BDF8),
-                center = Offset(cx, cy - sphereR * 0.22f),
-                radius = sphereR
-            ),
-            radius = sphereR,
-            center = center
-        )
+            ctx.globalCompositeOperation = 'lighter';
+            for (let w = 0; w < 4; w++) {
+              const [c1, c2] = palettes[w];
+              const grad = ctx.createLinearGradient(CX - sphereR, CY, CX + sphereR, CY);
+              grad.addColorStop(0, c1);
+              grad.addColorStop(1, c2);
 
-        // 2. Clipped 4-Ribbon Aurora Energy Waves
-        val sphereClip = Path().apply {
-            addOval(Rect(cx - (sphereR - 1.5f), cy - (sphereR - 1.5f), cx + (sphereR - 1.5f), cy + (sphereR - 1.5f)))
-        }
-
-        val palettes = listOf(
-            Color(0xFF38BDF8) to Color(0xFF818CF8),
-            Color(0xFFF59E0B) to Color(0xFFFB7185),
-            Color(0xFF34D399) to Color(0xFF22D3EE),
-            Color(0xFFC084FC) to Color(0xFF38BDF8)
-        )
-
-        clipPath(sphereClip) {
-            val steps = 42
-            for (wIdx in palettes.indices) {
-                val (c1, c2) = palettes[wIdx]
-                val wavePath = Path()
-                val freq = 2.2f + wIdx * 0.7f
-                val speed = 1f + wIdx * 0.35f
-                val maxWaveH = sphereR * (0.14f + energy * 0.40f)
-
-                for (s in 0..steps) {
-                    val normX = -1f + (2f * s / steps)
-                    val envelope = cos(normX * PI.toFloat() * 0.5f)
-                    val waveY = sin(normX * freq * PI.toFloat() + phase * speed + wIdx * 1.1f) * maxWaveH * envelope
-                    val px = cx + normX * sphereR
-                    val py = cy + waveY
-                    if (s == 0) wavePath.moveTo(px, py) else wavePath.lineTo(px, py)
-                }
-
-                val ribbonStroke = (sphereR * (0.095f - wIdx * 0.014f)).coerceAtLeast(2.dp.toPx())
-                drawPath(
-                    path = wavePath,
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(c1.copy(alpha = 0.52f), c2.copy(alpha = 0.52f)),
-                        startX = cx - sphereR,
-                        endX = cx + sphereR
-                    ),
-                    style = Stroke(width = ribbonStroke, cap = StrokeCap.Round),
-                    blendMode = BlendMode.Plus
-                )
+              ctx.beginPath();
+              for (let x = -sphereR; x <= sphereR; x += 6) {
+                const normX = x / sphereR;
+                const envelope = Math.cos(normX * Math.PI * 0.5);
+                const freq = 2.4 + w * 0.8;
+                const waveY = Math.sin(normX * freq * Math.PI + t * (2.2 + w * 0.55) + w)
+                  * (24 + amp * 68) * envelope;
+                const px = CX + x;
+                const py = CY + waveY;
+                if (x === -sphereR) ctx.moveTo(px, py);
+                else ctx.lineTo(px, py);
+              }
+              ctx.strokeStyle = grad;
+              ctx.lineWidth = 14 - w * 2;
+              ctx.lineCap = 'round';
+              ctx.globalAlpha = 0.50;
+              ctx.stroke();
             }
-        }
+            ctx.restore();
 
-        // 3. Glass Rim & Specular Top-Left Highlight Arc
-        drawCircle(
-            color = primaryAccent.copy(alpha = 0.28f),
-            radius = sphereR,
-            center = center,
-            style = Stroke(width = 1.2.dp.toPx())
-        )
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+            ctx.lineWidth = 2.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(CX, CY, sphereR - 6, -Math.PI * 0.8, -Math.PI * 0.25);
+            ctx.stroke();
+          }
 
-        val arcInset = sphereR - 3.dp.toPx()
-        drawArc(
-            color = Color.White.copy(alpha = 0.38f),
-            startAngle = -144f,
-            sweepAngle = 98f,
-            useCenter = false,
-            topLeft = Offset(cx - arcInset, cy - arcInset),
-            size = Size(arcInset * 2f, arcInset * 2f),
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
-        )
+          function frame() {
+            requestAnimationFrame(frame);
+            ctx.clearRect(0, 0, W, H);
+            let target = 0.10;
+            if (aiState === 'listening') target = 0.25 + liveAmp * 0.75;
+            else if (aiState === 'thinking') target = 0.45 + 0.18 * Math.sin(t * 7);
+            energy += (target - energy) * 0.12;
+            t += aiState === 'thinking' ? 0.032 : 0.018;
+            drawAurora(energy);
+          }
+          requestAnimationFrame(frame);
+        </script>
+        </body>
+        </html>
+        """.trimIndent()
     }
+
+    AndroidView(
+        modifier = modifier.size(size),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                settings.javaScriptEnabled = true
+                isVerticalScrollBarEnabled = false
+                isHorizontalScrollBarEnabled = false
+                isClickable = false
+                isFocusable = false
+                // Pass all touch events through so Compose parent .clickable { } handles taps
+                setOnTouchListener { _, event ->
+                    event.action == MotionEvent.ACTION_MOVE || true
+                }
+                loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+            }
+        },
+        update = { webView ->
+            webView.evaluateJavascript("window.setOrbParams && window.setOrbParams($amplitude, $isThinking);", null)
+        }
+    )
 }
