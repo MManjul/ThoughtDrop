@@ -12,6 +12,7 @@ import { initHealthModule } from './health.js';
 import { initVaultModule } from './vault.js';
 import { initBillsModule, renderBillsDashboard } from './bills.js';
 import { initProModule, requirePro, openProUpgradeModal } from './pro.js';
+import { initHeroOrb, setOrbState } from './orb.js';
 
 let allNotes = [];
 let activeSection = 'notes'; // 'notes' | 'dates' | 'health' | 'vault'
@@ -39,6 +40,7 @@ function initApp() {
   initHealthModule();
   initVaultModule();
   initBillsModule();
+  initHeroOrb('hero-orb-canvas');
   initProModule((unlocked) => {
     const pill = document.getElementById('settings-pro-banner');
     if (pill) {
@@ -348,6 +350,7 @@ async function startRecordingOrCapture() {
       };
       mediaRecorder.start(250);
       isRecording = true;
+      setOrbState('listening');
       if (micBtn) micBtn.classList.add('recording');
       if (banner) banner.style.display = 'flex';
     } catch (err) {
@@ -360,6 +363,7 @@ async function startRecordingOrCapture() {
     try {
       recognition.start();
       isRecording = true;
+      setOrbState('listening');
       if (micBtn) micBtn.classList.add('recording');
       if (banner) banner.style.display = 'flex';
     } catch (_) {}
@@ -372,6 +376,7 @@ async function startRecordingOrCapture() {
 
 function stopRecording() {
   isRecording = false;
+  setOrbState('ambient');
   if (recognition) {
     try { recognition.stop(); } catch (_) {}
   }
@@ -505,6 +510,7 @@ async function handleRefineNote() {
   const origBtnText = refineBtn.innerHTML;
   refineBtn.disabled = true;
   refineBtn.innerHTML = `Refining with Gemini...`;
+  setOrbState('thinking');
 
   try {
     const refined = text
@@ -556,6 +562,7 @@ async function handleRefineNote() {
     }
 
     refineBtn.innerHTML = newNote.calendarSynced ? `✓ Added to Google Calendar!` : `✓ Saved!`;
+    setOrbState('ambient');
     setTimeout(() => {
       refineBtn.disabled = false;
       refineBtn.innerHTML = origBtnText;
@@ -574,6 +581,7 @@ async function handleRefineNote() {
     }
     refineBtn.disabled = false;
     refineBtn.innerHTML = origBtnText;
+    setOrbState('ambient');
   }
 }
 
